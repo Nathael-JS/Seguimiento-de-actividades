@@ -14,6 +14,21 @@ Los incidentes (síntoma, causa, solución y prevención) se detallan en la [bit
 
 # Versión 1.5.1
 
+## [v1.5.1 · Pendientes] 2026-12-01: Avisos de Feedback, duplicados al migrar y dependencias
+
+### Corregido
+- **Avisos de Feedback en el Buzón:** al tocarlos se abre ese comentario en Feedback. Los avisos de acceso a Ajustes llevan a Ajustes.
+- **Duplicados al migrar actividades:** la vista previa marca "Ya existe" si la persona ya tiene una actividad con la misma fecha, turno y texto, y "Repetida en el archivo" si la fila se repite. Con eso, subir el mismo archivo dos veces ya no duplica.
+- **Vulnerabilidad moderada en `glob`** (dependencia de desarrollo), corregida con `npm audit fix`. `npm audit` queda en 0.
+
+### Advertencias
+- `vite` 8.4.0, `oxlint` 1.96.0, `read-excel-file` 9.3.20 y `@types/react` 19.3.3 tienen menos de 2 semanas: se dejan para Dependabot. `@fastify/static` 11 es una versión mayor: se revisará aparte.
+
+### Archivos
+- `server/app.js`, `server/app.test.js`, `src/ui.jsx`, `src/Feedback.jsx`, `src/en.js`, `package-lock.json`
+
+---
+
 ## [v1.5.1 · Fase 3] 2026-12-01: Todos los departamentos (super administrador) y Migrar actividades
 
 ### Agregado

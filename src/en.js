@@ -805,6 +805,8 @@ export default {
   '.xlsx o .csv; hasta 500 filas.': '.xlsx or .csv; up to 500 rows.',
   '{n} filas con error: corrige el archivo y vuelve a subirlo.': '{n} rows with errors: fix the file and upload it again.',
   'Dirige un departamento: no se mueve desde aquí.': 'They run a department: they cannot be moved from here.',
+  'Ya existe: misma persona, fecha, turno y actividad.': 'Already exists: same person, date, shift and activity.',
+  'Repetida en el archivo.': 'Repeated in the file.',
   'Esa actividad no está por revisar.': 'That activity is not pending review.',
   'Urgente: vale solo dentro de su turno. Si no se completa, pasa a Incompleta y queda por revisar: su encargado la reabre, la deja cerrada o la elimina (queda en el historial).': 'Urgent: valid only within its shift. If not completed, it becomes Incomplete and pending review: the supervisor reopens it, leaves it closed or deletes it (it stays in the history).',
   'Reabierta hasta el fin de su turno; se avisó a {nombre}.': 'Reopened until the end of its shift; {nombre} was notified.',

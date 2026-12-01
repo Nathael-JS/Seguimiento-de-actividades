@@ -1548,7 +1548,10 @@ test('migrar actividades: revisa cada fila (a su cargo, fecha, turno, criticidad
   const antes = app.estado.actividades.length
   assert.equal((await migrar([fila(), fila({ para: '10604' })])).code, 400) // con errores no guarda nada
   assert.equal(app.estado.actividades.length, antes)
-  assert.equal((await migrar([fila(), fila({ estado: '' })])).body.creadas, 2)
+  assert.equal((await migrar([fila(), fila({ fecha: '2026-12-03' })], true)).body.filas[1].error, null)
+  assert.equal((await migrar([fila(), fila()], true)).body.filas[1].error, 'Repetida en el archivo.')
+  assert.equal((await migrar([fila(), fila({ estado: '', fecha: '2026-12-03' })])).body.creadas, 2)
+  assert.equal((await migrar([fila()], true)).body.filas[0].error, 'Ya existe: misma persona, fecha, turno y actividad.') // otra vez el mismo archivo
   assert.deepEqual(app.estado.actividades.slice(-2).map((a) => [a.status, a.migrada, a.by]), [['done', true, '10230'], ['pending', true, '10230']])
   assert.equal((await pedir(app, 'POST', '/api/actividades/migrar', { por: '10482', filas: [fila()] })).code, 403) // técnico
 })
