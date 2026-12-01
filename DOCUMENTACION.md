@@ -378,6 +378,11 @@ Todas responden JSON. Sin sesión: **401** `{ sesion: false }`. Con el número d
 | POST | `/api/actividades/:id/comentarios` | Involucrados | Agregar un comentario (1 a 1000 caracteres; avisa a la persona y a su encargado) |
 | POST | `/api/actividades/:id/revision` | Encargado | Urgente vencida: `reabrir`, `cerrar` o `eliminar`, con motivo |
 | GET | `/api/historial/:no?desde&hasta` | Encargado | Terminadas, cerradas, heredadas y eliminadas de su gente (máximo 500) |
+| GET | `/api/feedback/:no` | Propio (super admin: todos) | Comentarios de Feedback con su conversación |
+| POST | `/api/feedback` | Sesión | Nuevo comentario (texto y hasta 3 imágenes/PDF de 2 MB) |
+| POST | `/api/feedback/:id/mensajes` | Autor o super admin | Responder (cerrado: solo el super admin) |
+| PATCH | `/api/feedback/:id` | Super admin | Cambiar estado: abierto, pendiente, proceso, cerrado |
+| GET | `/api/adjuntos/:id` | Quien ve la actividad o el feedback | El archivo (imagen o PDF) |
 | POST | `/api/mi-equipo` | Encargado | Asignar equipo: poner o quitar a alguien de su departamento a su cargo |
 | POST | `/api/ajustes/solicitar` | Full | Pedir acceso a Ajustes (avisa a su gerente y a los super administradores) |
 | POST | `/api/ajustes/acceso/:empleado` | Gerente del depto. o super admin | Dar o quitar a un Full el acceso a Ajustes |

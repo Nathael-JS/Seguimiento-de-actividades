@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, criticidad, dia, fechaHora, nombreTurno } from './comun.js'
 import Icono from './Icono.jsx'
-import { Avatar, Estado } from './ui.jsx'
+import { Adjuntar, Adjuntos, Avatar, Estado } from './ui.jsx'
 import { t } from './i18n.js'
 
 // Panel de una actividad con su conversación (tipo chat): sus datos arriba, los mensajes en medio y el campo para
@@ -11,6 +11,7 @@ export default function Conversacion({ a, user, cerrar }) {
   const fin = useRef(null)
   const [mensajes, setMensajes] = useState(null)
   const [texto, setTexto] = useState('')
+  const [archivos, setArchivos] = useState([])
   const [error, setError] = useState('')
   const [enviando, setEnviando] = useState(false)
 
@@ -20,11 +21,12 @@ export default function Conversacion({ a, user, cerrar }) {
 
   async function enviar(e) {
     e?.preventDefault()
-    if (!texto.trim()) return
+    if (!texto.trim() && !archivos.length) return
     setEnviando(true)
     try {
-      setMensajes(await api(`/api/actividades/${a.id}/comentarios`, { method: 'POST', body: { por: user.no, texto: texto.trim() } }))
+      setMensajes(await api(`/api/actividades/${a.id}/comentarios`, { method: 'POST', body: { por: user.no, texto: texto.trim(), adjuntos: archivos } }))
       setTexto('')
+      setArchivos([])
       setError('')
     } catch (err) {
       setError(err.message)
@@ -70,7 +72,8 @@ export default function Conversacion({ a, user, cerrar }) {
               <Avatar no={m.por} name={m.name} />
               <div className="conv-burbuja">
                 <div className="conv-quien"><b>{m.por === user.no ? t('Tú') : m.name}</b> <span className="muted">{fechaHora(m.at)}</span></div>
-                <p>{m.texto}</p>
+                {m.texto && <p>{m.texto}</p>}
+                <Adjuntos lista={m.adjuntos} />
               </div>
             </div>
           ))}
@@ -78,10 +81,11 @@ export default function Conversacion({ a, user, cerrar }) {
       </div>
 
       <form className="conv-escribir" onSubmit={enviar}>
+        <Adjuntar archivos={archivos} cambiar={setArchivos} error={setError} />
         <textarea aria-label={t('Escribe un comentario')} placeholder={t('Escribe un comentario… (Ctrl + Enter para enviar)')} rows={2} maxLength={1000}
           value={texto} onChange={(e) => setTexto(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) enviar(e) }} />
-        <button className="btn btn-primary" disabled={enviando || !texto.trim()} aria-label={t('Enviar')}><Icono nombre="flecha" />{t('Enviar')}</button>
+        <button className="btn btn-primary" disabled={enviando || (!texto.trim() && !archivos.length)} aria-label={t('Enviar')}><Icono nombre="flecha" />{t('Enviar')}</button>
       </form>
     </dialog>
   )

@@ -72,11 +72,23 @@ const TABLAS = {
       ['ip', 'ip', 'text'], ['agente', 'agente', 'text'], ['ok', 'ok', 'boolean'], ['detalle', 'detalle', 'text'], ['por', 'por', 'text'],
     ],
   },
+  // Feedback: caja de comentarios para los administradores; la conversación va en extra (mensajes)
+  feedback: {
+    pk: ['id'],
+    cols: [['id', 'id', 'integer'], ['por', 'por', 'text not null'], ['creado', 'at', 'timestamptz not null'], ['texto', 'texto', 'text not null'], ['estado', 'estado', 'text not null']],
+  },
+  // Archivos e imágenes (feedback y chat de actividades): se escriben una vez y no cambian
+  adjuntos: {
+    pk: ['id'],
+    cols: [['id', 'id', 'integer'], ['por', 'por', 'text not null'], ['creado', 'at', 'timestamptz not null'], ['nombre', 'nombre', 'text not null'], ['tipo', 'tipo', 'text not null'], ['datos', 'datos', 'text not null']],
+  },
   checador: { pk: ['no', 'fecha'], cols: [['no', 'no', 'text'], ['fecha', 'date', 'date'], ['entrada', 'entrada', 'text not null'], ['salida', 'salida', 'text not null']] },
   // Último número entregado de cada lista: no se repite aunque se borre el último (ver siguienteId en app.js)
   ids: { pk: ['lista'], cols: [['lista', 'lista', 'text'], ['ultimo', 'ultimo', 'integer not null']] },
 }
-const CON_ID = ['actividades', 'notificaciones', 'herencias', 'guardadas']
+const CON_ID = ['actividades', 'notificaciones', 'herencias', 'guardadas', 'feedback', 'adjuntos']
+// Tablas cuyas filas no cambian después de escribirse: el guardado solo ve si son nuevas (no las vuelve a comparar)
+const INMUTABLES = new Set(['adjuntos'])
 
 const conocidas = (t) => new Set(TABLAS[t].cols.map(([, p]) => p))
 const aFila = (t, obj) => {
@@ -102,6 +114,8 @@ function filasDe(estado) {
     sesiones: [...estado.sesiones].map(([token, s]) => ({ token, ...s })),
     registros: estado.registros,
     checador: estado.checador,
+    feedback: estado.feedback ?? [],
+    adjuntos: estado.adjuntos ?? [],
     ids: CON_ID.flatMap((lista) => (estado.ultimosIds.has(estado[lista]) ? [{ lista, ultimo: estado.ultimosIds.get(estado[lista]) }] : [])),
   }
 }
@@ -202,7 +216,7 @@ export function guardador(pool, instancia, log = console) {
     for (const [t, filas] of Object.entries(actual)) {
       const antes = guardado[t] ?? new Map()
       const ahora = new Map(filas.map((o) => [llave(t, o), o]))
-      const nuevas = [...ahora].filter(([k, o]) => antes.get(k) !== JSON.stringify(o))
+      const nuevas = [...ahora].filter(([k, o]) => (INMUTABLES.has(t) ? !antes.has(k) : antes.get(k) !== JSON.stringify(o)))
       const borradas = [...antes.keys()].filter((k) => !ahora.has(k))
       if (nuevas.length || borradas.length) cambios.push({ t, nuevas, borradas, ahora })
     }
@@ -225,7 +239,7 @@ export function guardador(pool, instancia, log = console) {
       }
       await cliente.query('commit')
       // Solo después de confirmar: si falla, el siguiente guardado vuelve a intentar lo mismo
-      for (const { t, ahora } of cambios) guardado[t] = new Map([...ahora].map(([k, o]) => [k, JSON.stringify(o)]))
+      for (const { t, ahora } of cambios) guardado[t] = new Map([...ahora].map(([k, o]) => [k, INMUTABLES.has(t) ? '1' : JSON.stringify(o)]))
     } catch (e) {
       await cliente.query('rollback').catch(() => {})
       if (e instanceof InstanciaReemplazada) {
@@ -241,7 +255,7 @@ export function guardador(pool, instancia, log = console) {
   return {
     // Marca como ya guardado lo que se acaba de cargar (no se reescribe al arrancar)
     yaGuardado(estado) {
-      for (const [t, filas] of Object.entries(filasDe(estado))) guardado[t] = new Map(filas.map((o) => [llave(t, o), JSON.stringify(o)]))
+      for (const [t, filas] of Object.entries(filasDe(estado))) guardado[t] = new Map(filas.map((o) => [llave(t, o), INMUTABLES.has(t) ? '1' : JSON.stringify(o)]))
     },
     guardar(estado) {
       const vuelta = cola.then(() => escribir(estado))

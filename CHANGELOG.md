@@ -14,6 +14,27 @@ Los incidentes (síntoma, causa, solución y prevención) se detallan en la [bit
 
 # Versión 1.5.1
 
+## [v1.5.1 · Fase 2] 2026-12-01: Feedback y archivos en el chat
+
+### Agregado
+- **Feedback** (en el menú, junto a Perfil):
+  - Cualquiera escribe a los administradores y adjunta imágenes o PDF.
+  - El super administrador ve todos los comentarios, responde y cambia su estado: Abierto, Pendiente, En proceso o Cerrado. Al responder, un comentario abierto pasa a En proceso.
+  - Arriba, un panel cuenta cuántos hay en cada estado y sirve de filtro.
+  - Avisos en el Buzón: al administrador cuando llega uno nuevo o una respuesta, y al autor cuando le responden o le cambian el estado.
+- **Archivos en el chat de las actividades:** imágenes (JPG, PNG, WebP) y PDF de hasta 2 MB, 3 por mensaje. Se puede enviar un archivo sin texto. Los ve solo quien puede ver la actividad o el feedback.
+- **Chat para todos:** en el Kanban, el menú ⋯ de cada tarjeta tiene "Conversación", también para el técnico y el Ing. Jr.
+
+### Advertencias
+- **Tablas nuevas `feedback` y `adjuntos`:** se crean solas al arrancar.
+- Los archivos se guardan en PostgreSQL y entran en los respaldos. El guardado escribe cada archivo una sola vez y no lo vuelve a comparar.
+- Los archivos también viven en memoria mientras corre la app: si llegan a cientos de MB, habrá que cambiar cómo se guardan.
+
+### Archivos
+- `server/app.js`, `server/db.js`, `server/app.test.js`, `src/Feedback.jsx` (nuevo), `src/Conversacion.jsx`, `src/Tablero.jsx`, `src/Shell.jsx`, `src/ui.jsx`, `src/Icono.jsx`, `src/comun.js`, `src/comun.test.js`, `src/en.js`, `src/i18n.test.js`, `src/index.css`, `DOCUMENTACION.md`
+
+---
+
 ## [v1.5.1 · Fase 1] 2026-12-01: Permisos de Senior y Full, Asignar equipo, personal temporal y super administrador como gerente
 
 ### Agregado

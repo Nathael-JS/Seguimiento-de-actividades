@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { PERIODOS, TURNOS, api, cierreTurno, finTurno, columnaTablero as nombreColumna, criticidad, dia, estado as nombreEstado, hoy, nombreTurno, rol } from './comun.js'
 import Icono from './Icono.jsx'
 import { Avatar } from './ui.jsx'
 import { t } from './i18n.js'
+
+const Conversacion = lazy(() => import('./Conversacion.jsx'))
 
 // Kanban de actividades por estado, semana a semana. Se arrastran las tarjetas o se usa el menú de cada una
 // (teclado y táctil). La criticidad va como etiqueta en la tarjeta y como filtro.
@@ -263,7 +265,7 @@ export default function Tablero({ user, recargar, avisar }) {
                 )}
               </header>
               <ul>
-                {tarjetas.map((a) => <Tarjeta key={a.id} a={a} encargado={encargado} mover={mover} cambiarEstado={cambiarEstado} fijar={fijar} eliminar={eliminar} responder={responder} editar={editar} guardarComo={guardarComo} revisar={revisar} />)}
+                {tarjetas.map((a) => <Tarjeta key={a.id} a={a} user={user} encargado={encargado} mover={mover} cambiarEstado={cambiarEstado} fijar={fijar} eliminar={eliminar} responder={responder} editar={editar} guardarComo={guardarComo} revisar={revisar} />)}
               </ul>
               {!tarjetas.length && <p className="vacia">{t(c === 'nueva' ? 'Crea actividades con +; luego dales su criticidad o arrástralas a su estado.' : 'Arrastra una tarjeta aquí.')}</p>}
             </section>
@@ -274,12 +276,13 @@ export default function Tablero({ user, recargar, avisar }) {
   )
 }
 
-function Tarjeta({ a, encargado, mover, cambiarEstado, fijar, eliminar, responder, editar, guardarComo, revisar }) {
+function Tarjeta({ a, user, encargado, mover, cambiarEstado, fijar, eliminar, responder, editar, guardarComo, revisar }) {
   const columna = columnaDe(a)
   const [confirmar, setConfirmar] = useState(false)
   const [motivo, setMotivo] = useState('')
   const [arrastrando, setArrastrando] = useState(false)
   const [editando, setEditando] = useState(false)
+  const [chat, setChat] = useState(false)
   const cerrada = a.cerrada
   // El técnico / Ing. Jr edita solo las que agregó él; el encargado, las de su equipo
   const puedeEditar = !cerrada && (encargado || a.propia)
@@ -326,6 +329,10 @@ function Tarjeta({ a, encargado, mover, cambiarEstado, fijar, eliminar, responde
                 <button key={c} type="button" className="chip-col" onClick={(e) => { cerrarMenu(e); guardarComo(a, c) }}>{criticidad(c)}</button>
               ))}
             </div>
+            {/* La conversación de la actividad: todos los involucrados escriben y adjuntan archivos */}
+            <button type="button" className="btn btn-ghost btn-sm" style={{ justifyContent: 'flex-start' }} onClick={(e) => { cerrarMenu(e); setChat(true) }}>
+              <Icono nombre="chat" />{t('Conversación')}{a.comentarios?.length > 0 && <span className="mono muted">{a.comentarios.length}</span>}
+            </button>
             {puedeEditar && (
               <button type="button" className="btn btn-ghost btn-sm" style={{ justifyContent: 'flex-start' }} onClick={(e) => { cerrarMenu(e); setEditando(true) }}>
                 <Icono nombre="edit" />{t('Editar')}
@@ -369,6 +376,7 @@ function Tarjeta({ a, encargado, mover, cambiarEstado, fijar, eliminar, responde
           )}
         </div>
       )}
+      {chat && <Suspense fallback={null}><Conversacion a={{ ...a, persona: a.name ?? a.persona }} user={user} cerrar={() => setChat(false)} /></Suspense>}
     </li>
   )
 }

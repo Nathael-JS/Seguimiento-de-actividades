@@ -35,7 +35,7 @@ async function sesionDe(app, no) {
 }
 // Pide a la API con la sesión de quien actúa: el "por" del cuerpo o el número en la dirección
 async function pedir(app, method, url, payload) {
-  const no = payload?.por ?? url.match(/^\/api\/(?:inicio|actividades|perfil|equipo|notificaciones|matriz|herencias|guardadas|asistencia|salida|extra|historial)\/(\d{5})/)?.[1]
+  const no = payload?.por ?? url.match(/^\/api\/(?:inicio|actividades|perfil|equipo|notificaciones|matriz|herencias|guardadas|asistencia|salida|extra|historial|feedback)\/(\d{5})/)?.[1]
   const enviar = async () => {
     const cookie = no && await sesionDe(app, no)
     return app.inject({ method, url, payload, ...(cookie && { headers: { cookie } }) })
@@ -1492,6 +1492,33 @@ test('super administrador en un departamento: el primer gerente que lo pone en s
   assert.deepEqual([elegido.role, elegido.dept, elegido.sa], ['gte', 'pf', true])
   assert.equal((await adm('GET', '/api/equipo/90001')).code, 200)
   assert.equal((await adm('POST', '/api/admin/mi-departamento', { por: '90001', clave: null })).body.role, 'sa')
+})
+
+test('feedback y adjuntos: cualquiera escribe con archivos; el super administrador responde y cambia el estado; el chat acepta archivos', async () => {
+  const { app, adm } = await conSA()
+  const png = 'data:image/png;base64,iVBORw0KGgo='
+  const nuevo = (await pedir(app, 'POST', '/api/feedback', { por: '10482', texto: 'No carga el reporte', adjuntos: [{ nombre: 'error.png', datos: png }] })).body
+  assert.deepEqual([nuevo.estado, nuevo.adjuntos.length, nuevo.adjuntos[0].tipo], ['abierto', 1, 'image/png'])
+  assert.ok(app.estado.notificaciones.some((n) => n.for === '90001' && n.kind === 'feedback' && n.ref === nuevo.id))
+  assert.equal((await pedir(app, 'POST', '/api/feedback', { por: '10482', texto: 'x', adjuntos: [{ nombre: 'a.exe', datos: 'data:application/x-msdownload;base64,AAAA' }] })).code, 400)
+  // Cada quien ve solo los suyos; el super administrador, todos
+  assert.equal((await pedir(app, 'GET', '/api/feedback/10490')).body.length, 0)
+  assert.equal((await adm('GET', '/api/feedback/90001')).body.length, 1)
+  // Responde: pasa a "en proceso" y le llega el aviso; luego lo cierra
+  assert.equal((await adm('POST', `/api/feedback/${nuevo.id}/mensajes`, { por: '90001', texto: 'Ya lo revisamos' })).body.estado, 'proceso')
+  assert.ok(app.estado.notificaciones.some((n) => n.for === '10482' && n.kind === 'feedback-respuesta'))
+  assert.equal((await pedir(app, 'PATCH', `/api/feedback/${nuevo.id}`, { por: '10482', estado: 'cerrado' })).code, 403)
+  assert.equal((await adm('PATCH', `/api/feedback/${nuevo.id}`, { por: '90001', estado: 'cerrado' })).body.estado, 'cerrado')
+  assert.equal((await pedir(app, 'POST', `/api/feedback/${nuevo.id}/mensajes`, { por: '10482', texto: 'otra' })).code, 409)
+  // El archivo: lo ve su autor y el super administrador, nadie más
+  const url = `/api/adjuntos/${nuevo.adjuntos[0].id}`
+  assert.equal((await conCookie(app, 'GET', url, await sesionDe(app, '10482'))).headers['content-type'], 'image/png')
+  assert.equal((await conCookie(app, 'GET', url, await sesionDe(app, '10490'))).statusCode, 404)
+  // Chat de una actividad con archivo, sin texto
+  const id = (await pedir(app, 'POST', '/api/actividades', asignar())).body[0].id
+  const chat = (await pedir(app, 'POST', `/api/actividades/${id}/comentarios`, { por: '10482', texto: '', adjuntos: [{ nombre: 'foto.png', datos: png }] })).body
+  assert.equal(chat.at(-1).adjuntos[0].nombre, 'foto.png')
+  assert.equal((await pedir(app, 'POST', `/api/actividades/${id}/comentarios`, { por: '10482', texto: '  ' })).code, 400)
 })
 
 test('Senior y Full: se asignan actividades, eligen su equipo y cargan plantilla (el Full, con acceso de su gerente)', async () => {

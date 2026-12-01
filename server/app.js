@@ -395,6 +395,10 @@ export function build({ superadmins = [], estado: cargado, guardar, salud, cuent
   const notificaciones = cargado?.notificaciones ?? leer('notificaciones.json')
   const herencias = cargado?.herencias ?? [] // propuestas de herencia: pendientes de validar y su historial
   const guardadas = cargado?.guardadas ?? [] // tareas guardadas: plantillas personales para reutilizar
+  const feedback = cargado?.feedback ?? [] // caja de comentarios para los administradores
+  // Archivos e imágenes de feedback y del chat de actividades. shortcut: viven también en memoria (como todo); si
+  // crecen a cientos de MB, pasarlos a consultas por petición
+  const adjuntos = cargado?.adjuntos ?? []
   // Los de los mockups y los que crea un gerente, que queda como quien lo dirige
   const departamentos = cargado?.departamentos ?? leer('departamentos.json')
   // shortcut: checador simulado (entrada/salida en hora de planta, lunes a viernes, oct–dic 2026); cambiar por el real
@@ -574,7 +578,8 @@ export function build({ superadmins = [], estado: cargado, guardar, salud, cuent
     }
   })
   const RUTAS_SA = new Set(['/api/sesion', '/api/inicio/:no', '/api/perfil/:no', '/api/perfil/:no/foto', '/api/perfil/:no/password',
-    '/api/notificaciones/:no', '/api/notificaciones/:no/leidas', '/api/notificaciones/:no/:id/leida', '/api/fotos/:empleado'])
+    '/api/notificaciones/:no', '/api/notificaciones/:no/leidas', '/api/notificaciones/:no/:id/leida', '/api/fotos/:empleado',
+    '/api/feedback/:no', '/api/feedback', '/api/feedback/:id/mensajes', '/api/feedback/:id', '/api/adjuntos/:id'])
   const SIN_CAMBIO = new Set(['/api/sesion', '/api/perfil/:no/password'])
 
   // Paso 1: usuario y contraseña. Si son correctos se genera el código del paso 2
@@ -1459,6 +1464,79 @@ export function build({ superadmins = [], estado: cargado, guardar, salud, cuent
   // ── Conversación, historial y revisión de urgentes ─────────────────────────────────────────────────────────
   // La conversación de una actividad: la ven y escriben quien la tiene, quien la asignó y sus encargados
   const actividadSchema = { params: { type: 'object', properties: { id: { type: 'integer', minimum: 1 } } } }
+  // ── Adjuntos: imágenes (JPG, PNG, WebP) y PDF, hasta 2 MB y 3 por mensaje, como data URL ─────────────────────
+  const LIMITE_CUERPO = 10 * 1024 * 1024
+  const porId = { params: { type: 'object', properties: { id: { type: 'integer', minimum: 1 } } } }
+  const adjuntosSchema = {
+    type: 'array', maxItems: 3,
+    items: objeto(['nombre', 'datos'], {
+      nombre: { type: 'string', minLength: 1, maxLength: 120 },
+      // 2 MB en base64 son unos 2.8 millones de caracteres
+      datos: { type: 'string', maxLength: 2_800_000, pattern: '^data:(image/(jpeg|png|webp)|application/pdf);base64,[A-Za-z0-9+/=]+$' },
+    }),
+  }
+  const guardarAdjuntos = (por, lista = [], de) => lista.map(({ nombre, datos }) => {
+    const x = { id: siguienteId(adjuntos), por, at: ahora(), nombre: nombre.trim(), tipo: datos.slice(5, datos.indexOf(';')), datos, de }
+    adjuntos.push(x)
+    return { id: x.id, nombre: x.nombre, tipo: x.tipo }
+  })
+  // Se sirve a quien puede ver la actividad o el feedback al que pertenece
+  app.get('/api/adjuntos/:id', { schema: porId }, async (req, reply) => {
+    const x = adjuntos.find((a) => a.id === req.params.id)
+    const yo = empleado(req.sesion.no)
+    const a = x?.de?.actividad && actividades.find((v) => v.id === x.de.actividad)
+    const f = x?.de?.feedback && feedback.find((v) => v.id === x.de.feedback)
+    if (!x || !((a && puedeVer(yo.no, a)) || (f && (f.por === yo.no || esSA(yo))))) return reply.code(404).send({ error: 'Archivo no encontrado.' })
+    reply.header('cache-control', 'private, max-age=86400').header('content-disposition', `inline; filename="${encodeURIComponent(x.nombre)}"`)
+    return reply.type(x.tipo).send(Buffer.from(x.datos.slice(x.datos.indexOf(',') + 1), 'base64'))
+  })
+
+  // ── Feedback: cualquiera escribe a los administradores; ellos responden y cambian el estado ──────────────────
+  const ESTADOS_FEEDBACK = ['abierto', 'pendiente', 'proceso', 'cerrado']
+  const vistaFeedback = (f) => ({ ...f, name: empleado(f.por)?.name ?? '—', mensajes: (f.mensajes ?? []).map((m) => ({ ...m, name: empleado(m.por)?.name ?? '—' })) })
+  app.get('/api/feedback/:no', { schema: porEmpleado }, conEmpleado((u) =>
+    feedback.filter((f) => esSA(u) || f.por === u.no).toSorted((a, b) => b.at.localeCompare(a.at)).map(vistaFeedback)))
+  const feedbackSchema = { body: objeto(['por', 'texto'], { por: noEmpleado, texto: { type: 'string', minLength: 3, maxLength: 2000, pattern: '\\S' }, adjuntos: adjuntosSchema }) }
+  const avisarSA = (n) => usuarios.filter((x) => esSA(x) && x.activo !== false && x.no !== n.who).forEach((x) => notificar({ for: x.no, ...n }))
+  app.post('/api/feedback', { schema: feedbackSchema, bodyLimit: LIMITE_CUERPO }, async (req, reply) => {
+    const { por, texto } = req.body
+    const f = { id: siguienteId(feedback), por, at: ahora(), texto: texto.trim(), estado: 'abierto', mensajes: [] }
+    f.adjuntos = guardarAdjuntos(por, req.body.adjuntos, { feedback: f.id })
+    feedback.push(f)
+    avisarSA({ kind: 'feedback', who: por, ref: f.id })
+    return reply.code(201).send(vistaFeedback(f))
+  })
+  const delFeedback = (req, reply) => {
+    const f = feedback.find((x) => x.id === req.params.id)
+    const yo = empleado(req.body.por)
+    if (!f || !(f.por === yo.no || esSA(yo))) { reply.code(404).send({ error: 'Comentario no encontrado.' }); return null }
+    return f
+  }
+  const mensajeFeedbackSchema = { ...porId, body: objeto(['por', 'texto'], { por: noEmpleado, texto: { type: 'string', maxLength: 2000 }, adjuntos: adjuntosSchema }) }
+  app.post('/api/feedback/:id/mensajes', { schema: mensajeFeedbackSchema, bodyLimit: LIMITE_CUERPO }, async (req, reply) => {
+    const f = delFeedback(req, reply)
+    if (!f) return
+    const { por, texto } = req.body
+    if (!texto.trim() && !req.body.adjuntos?.length) return reply.code(400).send({ error: 'Escribe un comentario o adjunta un archivo.' })
+    if (f.estado === 'cerrado' && !esSA(empleado(por))) return reply.code(409).send({ error: 'Este comentario ya está cerrado.' })
+    const ids = guardarAdjuntos(por, req.body.adjuntos, { feedback: f.id })
+    f.mensajes = [...(f.mensajes ?? []), { por, at: ahora(), texto: texto.trim(), ...(ids.length && { adjuntos: ids }) }]
+    if (esSA(empleado(por))) {
+      if (f.estado === 'abierto') f.estado = 'proceso' // al responder, ya está en proceso
+      if (f.por !== por) notificar({ for: f.por, kind: 'feedback-respuesta', who: por, ref: f.id })
+    } else avisarSA({ kind: 'feedback', who: por, ref: f.id })
+    return vistaFeedback(f)
+  })
+  const estadoFeedbackSchema = { ...porId, body: objeto(['por', 'estado'], { por: noEmpleado, estado: { enum: ESTADOS_FEEDBACK } }) }
+  app.patch('/api/feedback/:id', { schema: estadoFeedbackSchema }, async (req, reply) => {
+    if (!esSA(empleado(req.body.por))) return reply.code(403).send({ error: 'Solo un super administrador cambia el estado.' })
+    const f = delFeedback(req, reply)
+    if (!f) return
+    f.estado = req.body.estado
+    if (f.por !== req.body.por) notificar({ for: f.por, kind: 'feedback-estado', who: req.body.por, ref: f.id, estado: f.estado })
+    return vistaFeedback(f)
+  })
+
   const puedeVer = (por, a) => a.to === por || a.by === por || delEquipo(por, a)
   const vistaComentarios = (a) => (a.comentarios ?? []).map((c) => ({ ...c, name: empleado(c.por)?.name ?? '—' }))
   app.get('/api/actividades/:id/comentarios', { schema: actividadSchema }, async (req, reply) => {
@@ -1466,12 +1544,14 @@ export function build({ superadmins = [], estado: cargado, guardar, salud, cuent
     if (!a || !puedeVer(req.sesion.no, a)) return reply.code(404).send({ error: 'Actividad no encontrada.' })
     return vistaComentarios(a)
   })
-  const comentarioSchema = { ...actividadSchema, body: objeto(['por', 'texto'], { por: noEmpleado, texto: { type: 'string', minLength: 1, maxLength: 1000, pattern: '\\S' } }) }
-  app.post('/api/actividades/:id/comentarios', { schema: comentarioSchema }, async (req, reply) => {
+  const comentarioSchema = { ...actividadSchema, body: objeto(['por', 'texto'], { por: noEmpleado, texto: { type: 'string', maxLength: 1000 }, adjuntos: adjuntosSchema }) }
+  app.post('/api/actividades/:id/comentarios', { schema: comentarioSchema, bodyLimit: LIMITE_CUERPO }, async (req, reply) => {
     const { por, texto } = req.body
     const a = actividades.find((x) => x.id === req.params.id)
     if (!a || !puedeVer(por, a)) return reply.code(404).send({ error: 'Actividad no encontrada.' })
-    a.comentarios = [...(a.comentarios ?? []), { por, at: ahora(), texto: texto.trim() }]
+    if (!texto.trim() && !req.body.adjuntos?.length) return reply.code(400).send({ error: 'Escribe un comentario o adjunta un archivo.' })
+    const ids = guardarAdjuntos(por, req.body.adjuntos, { actividad: a.id })
+    a.comentarios = [...(a.comentarios ?? []), { por, at: ahora(), texto: texto.trim(), ...(ids.length && { adjuntos: ids }) }]
     // Se avisa a quien la tiene y a su responsable, menos a quien escribe
     for (const no of new Set([a.to, responsable(a)])) if (no && no !== por) notificar({ for: no, kind: 'comment', who: por, ref: a.id })
     return vistaComentarios(a)
@@ -1939,7 +2019,7 @@ export function build({ superadmins = [], estado: cargado, guardar, salud, cuent
   })
 
   // Lo que se guarda en PostgreSQL (server/db.js)
-  app.decorate('estado', { usuarios, actividades, notificaciones, herencias, guardadas, departamentos, checador, registros, sesiones, ultimosIds })
+  app.decorate('estado', { usuarios, actividades, notificaciones, herencias, guardadas, feedback, adjuntos, departamentos, checador, registros, sesiones, ultimosIds })
 
   if (existsSync(dist)) {
     app.register(fastifyStatic, {
