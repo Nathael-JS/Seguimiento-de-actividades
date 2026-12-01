@@ -195,6 +195,8 @@ export function BotonIdioma() {
 // A dónde lleva una notificación: a atender la actividad (la propia o la del equipo) o al Perfil
 function destinoDe(n, user) {
   if (n.kind === 'password') return 'perfil'
+  if (n.kind.startsWith('feedback')) return `feedback?id=${n.ref}`
+  if (n.kind.startsWith('acceso-ajustes')) return 'ajustes'
   if (n.kind.startsWith('herencia-')) return 'herencias'
   if (n.kind.startsWith('solicitud')) return 'tablero'
   return (n.activityTo ?? user.no) === user.no ? 'mis-actividades' : 'monitoreo'

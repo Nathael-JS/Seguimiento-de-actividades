@@ -13,7 +13,8 @@ export default function Feedback({ user, avisar }) {
   const admin = user.sa || user.role === 'sa'
   const [lista, setLista] = useState(null)
   const [filtro, setFiltro] = useState('')
-  const [abierto, setAbierto] = useState(null)
+  // Desde un aviso del Buzón llega como #feedback?id=N: abre ese comentario
+  const [abierto, setAbierto] = useState(() => Number(new URLSearchParams(location.hash.split('?')[1]).get('id')) || null)
   const [error, setError] = useState('')
   const cargar = useCallback(() => api(`/api/feedback/${user.no}`).then(setLista).catch((e) => setError(e.message)), [user.no])
   useEffect(() => { cargar() }, [cargar])

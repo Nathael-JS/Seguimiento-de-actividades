@@ -2037,7 +2037,11 @@ export function build({ superadmins = [], estado: cargado, guardar, salud, cuent
     const yo = empleado(por)
     if (!esEncargado(yo)) return reply.code(403).send({ error: 'Solo los encargados migran actividades.' })
     const suyos = new Set(asignables(yo).map((e) => e.no))
-    const revision = filas.map((f) => ({
+    // Duplicada: misma persona, fecha, turno y texto (ya en el sistema o antes en el mismo archivo)
+    const clave = (to, date, shift, text) => `${to}|${date}|${shift}|${text.trim().toLowerCase()}`
+    const existentes = new Set(actividades.filter((a) => !a.eliminada).map((a) => clave(a.to, a.date, a.shift, a.text)))
+    const enArchivo = filas.map((f) => clave(f.para, f.fecha, f.turno, f.texto))
+    const revision = filas.map((f, i) => ({
       ...f,
       error: !suyos.has(f.para) ? 'Esa persona no está a tu cargo.'
         : f.texto.trim().length < 3 ? 'Falta la actividad.'
@@ -2045,6 +2049,8 @@ export function build({ superadmins = [], estado: cargado, guardar, salud, cuent
         : !['A', 'B', 'C', 'D'].includes(f.turno) ? 'Turno inválido: 1, 2, 3 o 4.'
         : f.criticidad && !NIVELES_CRIT.includes(f.criticidad) ? 'Criticidad desconocida.'
         : f.estado && !ESTADOS.includes(f.estado) ? 'Estado desconocido.'
+        : existentes.has(enArchivo[i]) ? 'Ya existe: misma persona, fecha, turno y actividad.'
+        : enArchivo.indexOf(enArchivo[i]) !== i ? 'Repetida en el archivo.'
         : null,
     }))
     const conError = revision.filter((f) => f.error).length
