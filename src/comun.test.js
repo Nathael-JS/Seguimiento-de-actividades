@@ -5,12 +5,12 @@ import { modulosDe } from './comun.js'
 const rutas = (role, encargado) => modulosDe({ role, encargado }).map((m) => m.ruta)
 
 test('Tablero para todos; Actividades asignadas para todos menos el Gerente; Departamentos, Registrar, Monitoreo, Reportes, Herencias, Matriz y Jerarquía solo encargados', () => {
-  assert.deepEqual(rutas('tec', false), ['inicio', 'tablero', 'mis-actividades', 'buzon', 'perfil'])
-  assert.deepEqual(rutas('full', true), ['inicio', 'tablero', 'mis-actividades', 'herencias', 'buzon', 'monitoreo', 'reportes', 'matriz', 'jerarquia', 'departamentos', 'ajustes', 'perfil'])
+  assert.deepEqual(rutas('tec', false), ['inicio', 'tablero', 'mis-actividades', 'buzon', 'feedback', 'perfil'])
+  assert.deepEqual(rutas('full', true), ['inicio', 'tablero', 'mis-actividades', 'herencias', 'buzon', 'monitoreo', 'reportes', 'matriz', 'jerarquia', 'departamentos', 'ajustes', 'feedback', 'perfil'])
   assert.ok(rutas('sr', true).includes('mis-actividades'))
   assert.ok(!rutas('gte', true).includes('mis-actividades'))
   assert.ok(rutas('gte', true).includes('ajustes') && rutas('sr', true).includes('ajustes')) // Ajustes: todos los encargados
-  assert.deepEqual(rutas('sa', false), ['usuarios', 'registros', 'plantillas', 'perfil']) // el super administrador solo administra
+  assert.deepEqual(rutas('sa', false), ['usuarios', 'registros', 'plantillas', 'feedback', 'perfil']) // el super administrador solo administra
   assert.ok(!rutas('gte', true).includes('usuarios'))
   // integrado a un departamento: lo de un Senior más la administración
   const saSr = modulosDe({ role: 'sr', sa: true, encargado: true }).map((m) => m.ruta)

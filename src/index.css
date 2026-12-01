@@ -1060,3 +1060,33 @@ dialog.modal.conversacion{max-width:760px;height:min(760px,calc(100dvh - 48px))}
 .field.en-linea span{white-space:nowrap;font-size:13px;color:var(--ink-muted)}
 .ajustes>:only-child{grid-column:1/-1}
 .equipo-lista li label{padding:6px 4px}
+
+/* Adjuntos (feedback y chat) */
+.adjuntar{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.adjuntar label.btn{cursor:pointer}
+.adjuntar svg,.adjuntos svg{width:16px;height:16px}
+.chip-archivo{display:inline-flex;align-items:center;gap:4px;max-width:200px;padding:2px 8px;border:1px solid var(--line);border-radius:999px;font-size:12px;background:var(--surface-100);color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip-archivo button{all:unset;cursor:pointer;padding:0 2px;color:var(--ink-muted)}
+.adjuntos{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.adjuntos img{width:96px;height:72px;object-fit:cover;border-radius:var(--radius-sm);border:1px solid var(--line)}
+.conv-escribir{flex-wrap:wrap}
+/* Feedback: panel de estados (también filtro), lista y conversación */
+.feedback-estados{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.fb-estado{all:unset;cursor:pointer;display:flex;flex-direction:column;gap:2px;padding:14px 16px;border-radius:var(--radius-md);background:var(--surface-100);border:1px solid var(--line);box-shadow:var(--shadow-card)}
+.fb-estado b{font-size:24px;line-height:28px}
+.fb-estado span{font-size:13px;color:var(--ink-muted)}
+.fb-estado[aria-pressed=true]{border-color:var(--brand);box-shadow:0 0 0 1px var(--brand)}
+.fb-estado:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.fb-estado.e-abierto b{color:var(--turno-a)}.fb-estado.e-pendiente b{color:var(--turno-b)}.fb-estado.e-proceso b{color:var(--brand)}.fb-estado.e-cerrado b{color:var(--ink-muted)}
+.feedback{display:grid;grid-template-columns:minmax(280px,1fr) minmax(0,1.4fr);gap:16px;align-items:start}
+.fb-nuevo{display:flex;flex-direction:column;gap:8px;padding-bottom:12px;margin-bottom:8px;border-bottom:1px solid var(--line)}
+.fb-item{all:unset;box-sizing:border-box;cursor:pointer;display:grid;grid-template-columns:auto 1fr;gap:4px 10px;width:100%;padding:10px 6px;border-radius:var(--radius-sm)}
+.fb-item:hover,.fb-item[aria-current=true]{background:var(--surface-200)}
+.fb-item:focus-visible{outline:2px solid var(--focus)}
+.fb-item .meta{grid-column:2;display:inline-flex;align-items:center;gap:4px}
+.fb-item .meta svg{width:13px;height:13px}
+.fb-texto{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fb-tag.e-abierto{background:color-mix(in srgb,var(--turno-a) 18%,transparent)}.fb-tag.e-pendiente{background:color-mix(in srgb,var(--turno-b) 22%,transparent)}.fb-tag.e-proceso{background:var(--brand-soft)}
+.fb-detalle{display:flex;flex-direction:column;gap:12px;min-height:420px}
+.fb-original{margin:4px 0 0;white-space:pre-wrap}
+@media (max-width:900px){.feedback{grid-template-columns:1fr}.feedback-estados{grid-template-columns:repeat(2,minmax(0,1fr))}}

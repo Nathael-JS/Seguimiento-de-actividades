@@ -23,6 +23,7 @@ const PAGINAS = {
   registros: lazy(() => import('./Admin.jsx').then((m) => ({ default: m.Registros }))),
   plantillas: lazy(() => import('./Admin.jsx').then((m) => ({ default: m.Plantillas }))),
   perfil: lazy(() => import('./Perfil.jsx')),
+  feedback: lazy(() => import('./Feedback.jsx')),
 }
 
 const horaActual = () => new Date().toTimeString().slice(0, 5) // "14:05", hora local

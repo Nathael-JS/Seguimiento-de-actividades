@@ -45,6 +45,7 @@ export const MODULOS = [
   { ruta: 'plantillas', titulo: 'Plantillas', icono: 'file', desc: 'Quién se registró y quién falta; corrige la plantilla.', solo: 'sa', grupo: 'Organización' },
   { ruta: 'departamentos', titulo: 'Departamentos', icono: 'building', desc: 'Plantilla por puesto y rate.', solo: 'encargado', grupo: 'Organización' },
   { ruta: 'ajustes', titulo: 'Ajustes', icono: 'gear', desc: 'Tu equipo, la plantilla y tus departamentos.', solo: 'encargado', grupo: 'Organización' },
+  { ruta: 'feedback', titulo: 'Feedback', icono: 'chat', desc: 'Comentarios y reportes para los administradores.', grupo: 'Organización' },
   { ruta: 'perfil', titulo: 'Perfil', icono: 'user', desc: 'Tus datos y contraseña.', grupo: 'Organización' },
 ]
 
@@ -52,7 +53,7 @@ export const MODULOS = [
 // (role 'sr' con sa), además tiene lo de un Senior
 const permitido = (m, user) =>
   m.solo === 'sa' ? !!user.sa || user.role === 'sa'
-    : user.role === 'sa' ? m.ruta === 'perfil'
+    : user.role === 'sa' ? m.ruta === 'perfil' || m.ruta === 'feedback'
     : (!m.solo || (m.solo === 'gte' ? user.role === 'gte' : m.solo === 'encargado' && user.encargado)) && m.excepto !== user.role
 export const modulosDe = (user) => MODULOS.filter((m) => permitido(m, user))
 

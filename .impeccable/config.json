@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "src/index.css"
+        ],
+        "createdAt": "2026-12-01T16:06:34.253Z",
+        "reason": "user confirmed: conectores del organigrama (Jerarquía), el usuario pidió dejar los avisos"
+      }
+    ]
+  }
+}

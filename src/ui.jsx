@@ -71,6 +71,9 @@ export function Notificacion({ n }) {
   if (n.kind === 'editada') return <>{quien} {t('editó')} “{n.actividad}”</>
   if (n.kind === 'eliminada') return <>{quien} {t('eliminó')} “{n.actividad}”: {n.motivo}</>
   if (n.kind === 'urgente-reabierta') return <>{quien} {t('reabrió tu urgente')} “{n.actividad}”: {n.motivo}</>
+  if (n.kind === 'feedback') return <>{quien} {t('escribió en Feedback')}</>
+  if (n.kind === 'feedback-respuesta') return <>{quien} {t('respondió tu comentario en Feedback')}</>
+  if (n.kind === 'feedback-estado') return <>{quien} {t('cambió tu comentario de Feedback a')} {t({ abierto: 'Abierto', pendiente: 'Pendiente', proceso: 'En proceso', cerrado: 'Cerrado' }[n.estado] ?? n.estado)}</>
   if (n.kind === 'acceso-ajustes') return <>{quien} {t('pide acceso a Ajustes para cargar personal')}</>
   if (n.kind === 'acceso-ajustes-respuesta') return <>{quien} {t(n.permitido ? 'te dio acceso a Ajustes' : 'te quitó el acceso a Ajustes')}</>
   if (n.kind === 'jerarquia') return <>{quien} {t('te movió: ahora reportas a')} {n.nuevo}</>
@@ -285,5 +288,50 @@ export function SelectorCriticidad({ valor, onChange }) {
       </div>
       {valor === 'critica' && <small>{t('Va después de las urgentes. Se puede pasar directo al turno siguiente una vez al día, sin validación.')}</small>}
     </fieldset>
+  )
+}
+
+// ── Adjuntos (feedback y chat): imágenes JPG/PNG/WebP y PDF, hasta 2 MB y 3 por mensaje ──────────────────────
+const TIPOS_ADJUNTO = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
+const MAX_ADJUNTO = 2 * 1024 * 1024
+const leerArchivo = (f) => new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = mal; r.readAsDataURL(f) })
+
+// Botón para elegir archivos y la lista de elegidos (con quitar). archivos: [{ nombre, datos }]
+export function Adjuntar({ archivos, cambiar, error }) {
+  async function elegir(e) {
+    const nuevos = [...e.target.files]
+    e.target.value = ''
+    const malo = nuevos.find((f) => !TIPOS_ADJUNTO.includes(f.type) || f.size > MAX_ADJUNTO)
+    if (malo) return error(t('“{nombre}”: solo imágenes (JPG, PNG, WebP) o PDF de hasta 2 MB.', { nombre: malo.name }))
+    if (archivos.length + nuevos.length > 3) return error(t('Hasta 3 archivos por mensaje.'))
+    error('')
+    cambiar([...archivos, ...await Promise.all(nuevos.map(async (f) => ({ nombre: f.name, datos: await leerArchivo(f) })))])
+  }
+  return (
+    <div className="adjuntar">
+      <label className="btn btn-ghost btn-sm" title={t('Adjuntar imagen o PDF (hasta 2 MB)')}>
+        <Icono nombre="clip" /><span className="sr">{t('Adjuntar imagen o PDF (hasta 2 MB)')}</span>
+        <input type="file" accept={TIPOS_ADJUNTO.join(',')} multiple hidden onChange={elegir} disabled={archivos.length >= 3} />
+      </label>
+      {archivos.map((a, i) => (
+        <span key={i} className="chip-archivo">{a.nombre}
+          <button type="button" aria-label={t('Quitar {nombre}', { nombre: a.nombre })} onClick={() => cambiar(archivos.filter((_, k) => k !== i))}>×</button>
+        </span>
+      ))}
+    </div>
+  )
+}
+
+// Archivos de un mensaje: las imágenes en miniatura, los PDF como enlace
+export function Adjuntos({ lista }) {
+  if (!lista?.length) return null
+  return (
+    <div className="adjuntos">
+      {lista.map((a) => (
+        <a key={a.id} href={`/api/adjuntos/${a.id}`} target="_blank" rel="noreferrer" title={a.nombre}>
+          {a.tipo.startsWith('image/') ? <img src={`/api/adjuntos/${a.id}`} alt={a.nombre} loading="lazy" /> : <span className="chip-archivo"><Icono nombre="file" />{a.nombre}</span>}
+        </a>
+      ))}
+    </div>
   )
 }
