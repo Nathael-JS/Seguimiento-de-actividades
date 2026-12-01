@@ -1090,3 +1090,13 @@ dialog.modal.conversacion{max-width:760px;height:min(760px,calc(100dvh - 48px))}
 .fb-detalle{display:flex;flex-direction:column;gap:12px;min-height:420px}
 .fb-original{margin:4px 0 0;white-space:pre-wrap}
 @media (max-width:900px){.feedback{grid-template-columns:1fr}.feedback-estados{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Migrar actividades (Ajustes) */
+.migrar{margin-bottom:24px;display:flex;flex-direction:column;gap:12px}
+.tag.beta{background:color-mix(in srgb,var(--turno-b) 22%,transparent)}
+tr.con-error td{background:color-mix(in srgb,var(--danger, #c0392b) 6%,transparent)}
+
+/* Todos los departamentos (super administrador) */
+.deptos-chips{margin-bottom:16px;flex-wrap:wrap}
+.admin-depto td .btn{margin-right:4px}
+.mover-depto{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
