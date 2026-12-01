@@ -44,7 +44,7 @@ export const MODULOS = [
   { ruta: 'registros', titulo: 'Registros', icono: 'log', desc: 'Quién entra, cuándo y desde dónde.', solo: 'sa', grupo: 'Organización' },
   { ruta: 'plantillas', titulo: 'Plantillas', icono: 'file', desc: 'Quién se registró y quién falta; corrige la plantilla.', solo: 'sa', grupo: 'Organización' },
   { ruta: 'departamentos', titulo: 'Departamentos', icono: 'building', desc: 'Plantilla por puesto y rate.', solo: 'encargado', grupo: 'Organización' },
-  { ruta: 'ajustes', titulo: 'Ajustes', icono: 'gear', desc: 'Tus departamentos: créalos y carga su plantilla.', solo: 'gte', grupo: 'Organización' },
+  { ruta: 'ajustes', titulo: 'Ajustes', icono: 'gear', desc: 'Tu equipo, la plantilla y tus departamentos.', solo: 'encargado', grupo: 'Organización' },
   { ruta: 'perfil', titulo: 'Perfil', icono: 'user', desc: 'Tus datos y contraseña.', grupo: 'Organización' },
 ]
 

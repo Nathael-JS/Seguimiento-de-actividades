@@ -22,10 +22,11 @@ export default function Ajustes({ user, avisar }) {
     <>
       <div className="page-head">
         <h1>{t('Ajustes')}</h1>
-        <p>{t('Los departamentos que diriges: crea uno nuevo o carga la plantilla de su gente desde Excel.')}</p>
+        <p>{t('Elige a tu equipo y, con acceso, carga la plantilla de tu departamento.')}</p>
       </div>
-      <div className="ajustes">
-        <section className="card">
+      <AsignarEquipo user={user} personas={personas} alCambiar={cargar} avisar={avisar} />
+      {!user.ajustes ? <PedirAcceso user={user} avisar={avisar} /> : <div className="ajustes">
+        {user.role === 'gte' && <section className="card">
           <h2 className="card-title">{t('Tus departamentos')}</h2>
           <ul className="list deptos-lista">
             {deptos.map((d) => (
@@ -33,11 +34,68 @@ export default function Ajustes({ user, avisar }) {
             ))}
           </ul>
           <NuevoDepto user={user} alCrear={(d) => { avisar(t('Departamento {nombre} creado. Ya lo diriges.', { nombre: d.nombre })); cargar() }} />
-        </section>
+        </section>}
         <Plantilla user={user} deptos={deptos} alCargar={cargar} avisar={avisar} />
-      </div>
-      <VerPlantilla user={user} deptos={deptos} personas={personas} alCambiar={cargar} avisar={avisar} />
+      </div>}
+      {user.ajustes && <VerPlantilla user={user} deptos={deptos} personas={personas} alCambiar={cargar} avisar={avisar} />}
     </>
+  )
+}
+
+// El Full sin acceso a la plantilla lo pide a su gerente (y a los super administradores)
+function PedirAcceso({ user, avisar }) {
+  const [pedido, setPedido] = useState(false)
+  const [error, setError] = useState('')
+  async function pedir() {
+    try {
+      await api('/api/ajustes/solicitar', { method: 'POST', body: { por: user.no } })
+      setPedido(true)
+      avisar(t('Solicitud enviada a tu gerente.'))
+    } catch (e) { setError(e.message) }
+  }
+  return (
+    <section className="card">
+      <h2 className="card-title">{t('Plantilla del departamento')}</h2>
+      <p className="muted">{t('Para cargar personal necesitas acceso de tu gerente o de un super administrador.')}</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      <button type="button" className="btn btn-secondary btn-sm" disabled={pedido} onClick={pedir}>{t(pedido ? 'Solicitud enviada' : 'Pedir acceso')}</button>
+    </section>
+  )
+}
+
+// Asignar equipo: de su departamento, quienes su puesto puede tener a su cargo; la casilla los pone o quita de su
+// equipo (al quitarlos regresan a su propio encargado). Se refleja en la Jerarquía
+function AsignarEquipo({ user, personas, alCambiar, avisar }) {
+  const [error, setError] = useState('')
+  const candidatos = personas.filter((p) => p.no !== user.no && lidera(user.role, p.role))
+  async function cambiar(p, en) {
+    setError('')
+    try {
+      await api('/api/mi-equipo', { method: 'POST', body: { por: user.no, empleado: p.no, en } })
+      avisar(t(en ? '{nombre} ya está en tu equipo.' : '{nombre} salió de tu equipo.', { nombre: p.name }))
+      alCambiar()
+    } catch (e) { setError(e.message) }
+  }
+  return (
+    <section className="card asignar-equipo">
+      <h2 className="card-title">{t('Asignar equipo')}</h2>
+      <p className="muted">{t('Marca a quién llevas a tu cargo. Se refleja en la Jerarquía.')}</p>
+      {error && <p className="error" role="alert">{error}</p>}
+      {candidatos.length ? (
+        <ul className="list equipo-lista">
+          {candidatos.map((p) => (
+            <li key={p.no}>
+              <label className="row" style={{ gap: 10 }}>
+                <input type="checkbox" checked={p.boss === user.no} onChange={(e) => cambiar(p, e.target.checked)} />
+                <span><b>{p.name}</b> <span className="muted">· {rol(p.role)} · {turnoLargo(p.shift)}</span></span>
+                <span className="spacer" />
+                <span className="meta">{p.boss === user.no ? t('En tu equipo') : t('Con {nombre}', { nombre: personas.find((x) => x.no === p.boss)?.name ?? '—' })}</span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="muted">{t('No hay personas de tu departamento que tu puesto pueda tener a su cargo.')}</p>}
+    </section>
   )
 }
 
@@ -48,6 +106,9 @@ function VerPlantilla({ user, deptos, personas, alCambiar, avisar }) {
   const [editando, setEditando] = useState(null) // null, 'nueva' o la persona
   if (!clave) return null
   const lista = personas.filter((p) => p.dept === clave && p.no !== user.no)
+  const acceso = (p, permitir) => api(`/api/ajustes/acceso/${p.no}`, { method: 'POST', body: { por: user.no, permitir } })
+    .then(() => { avisar(t(permitir ? '{nombre} ya tiene acceso a Ajustes.' : '{nombre} ya no tiene acceso a Ajustes.', { nombre: p.name })); alCambiar() })
+    .catch((e) => avisar(e.message))
   return (
     <section className="card plantilla-vista">
       <div className="row between" style={{ flexWrap: 'wrap', gap: 12 }}>
@@ -80,12 +141,20 @@ function VerPlantilla({ user, deptos, personas, alCambiar, avisar }) {
               {lista.map((p) => (
                 <tr key={p.no}>
                   <td className="mono">{p.no}</td>
-                  <td>{p.name}<div className="muted" style={{ fontSize: 12 }}>{p.email}</div></td>
+                  <td>{p.name}<div className="muted" style={{ fontSize: 12 }}>{p.email || t('Temporal: sin correo')}</div></td>
                   <td>{rol(p.role)}</td>
                   <td>{turnoLargo(p.shift)}</td>
                   <td>{p.boss === user.no ? t('Tú') : personas.find((x) => x.no === p.boss)?.name ?? '—'}</td>
                   <td>{p.porRegistrar ? <span className="tag">{t('Por registrar')}</span> : <span className="tag suave">{t('Registrada')}</span>}</td>
-                  <td><button className="btn btn-ghost btn-sm" onClick={() => setEditando(p)} aria-label={t('Editar a {nombre}', { nombre: p.name })}><Icono nombre="edit" />{t('Editar')}</button></td>
+                  <td className="nowrap">
+                    {/* Solo a quien su puesto puede tener a su cargo (un Senior no edita al gerente) */}
+                    {lidera(user.role, p.role) && <button className="btn btn-ghost btn-sm" onClick={() => setEditando(p)} aria-label={t('Editar a {nombre}', { nombre: p.name })}><Icono nombre="edit" />{t('Editar')}</button>}
+                    {user.role === 'gte' && p.role === 'full' && (
+                      <button className={`btn btn-sm ${p.ajustesPedido && !p.ajustes ? 'btn-primary' : 'btn-ghost'}`} onClick={() => acceso(p, !p.ajustes)}>
+                        {t(p.ajustes ? 'Quitar acceso a Ajustes' : p.ajustesPedido ? 'Dar acceso (lo pidió)' : 'Dar acceso a Ajustes')}
+                      </button>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -122,7 +191,7 @@ function FormPersona({ p, clave, user, lista, cerrar, alGuardar }) {
       <div className="campos">
         <label className="field"><span>{t('Número de empleado')}</span><input inputMode="numeric" maxLength={10} required value={d.no} disabled={!!p} onChange={set('no')} /></label>
         <label className="field"><span>{t('Nombre completo')}</span><input maxLength={100} required value={d.name} onChange={set('name')} /></label>
-        <label className="field"><span>{t('Correo electrónico')}</span><input type="email" maxLength={100} required value={d.email} onChange={set('email')} /></label>
+        <label className="field"><span>{t('Correo electrónico')} <small className="muted">({t('vacío: personal temporal')})</small></span><input type="email" maxLength={100} value={d.email} onChange={set('email')} /></label>
         <label className="field"><span>{t('Puesto')}</span>
           <select value={d.role} onChange={(e) => setD({ ...d, role: e.target.value, boss: user.no })}>
             {['tec', 'jr', 'full', 'sr'].map((r) => <option key={r} value={r}>{rol(r)}</option>)}

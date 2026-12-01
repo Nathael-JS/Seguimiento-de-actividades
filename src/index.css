@@ -1051,4 +1051,12 @@ dialog.modal.conversacion{max-width:760px;height:min(760px,calc(100dvh - 48px))}
 .firma-version:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:2px}
 /* Cada tarjeta tiene view-transition-name (y transform al pasar el cursor): eso la vuelve su propia capa y las
    siguientes la tapan. La que tiene su menú abierto sube por encima de las demás */
-.tarjeta:has(.menu-tarjeta[open]){position:relative;z-index:25}
+.tarjeta:has(.menu-tarjeta[open]),.tarjeta.menu-abierto{position:relative;z-index:25;transform:none}
+/* Asignar equipo (Ajustes) y controles en línea de Usuarios */
+.asignar-equipo{margin-bottom:24px}
+.equipo-lista li label{padding:10px 4px;cursor:pointer;flex-wrap:wrap}
+.equipo-lista input[type=checkbox]{width:18px;height:18px;accent-color:var(--brand)}
+.field.en-linea{flex-direction:row;align-items:center;gap:8px}
+.field.en-linea span{white-space:nowrap;font-size:13px;color:var(--ink-muted)}
+.ajustes>:only-child{grid-column:1/-1}
+.equipo-lista li label{padding:6px 4px}

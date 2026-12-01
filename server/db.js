@@ -19,7 +19,7 @@ const TABLAS = {
   usuarios: {
     pk: ['no'],
     cols: [
-      ['no', 'no', 'text'], ['nombre', 'name', 'text not null'], ['correo', 'email', 'text not null unique'], ['puesto', 'role', 'text not null'],
+      ['no', 'no', 'text'], ['nombre', 'name', 'text not null'], ['correo', 'email', 'text unique'], ['puesto', 'role', 'text not null'],
       ['departamento', 'dept', 'text'], ['encargado', 'boss', 'text'], ['turno', 'shift', 'text'], ['area', 'area', 'text'],
       ['password', 'password', 'text'], ['password_cambiada', 'pwdChanged', 'timestamptz'], ['totp', 'totp', 'text'], ['totp_paso', 'totpPaso', 'bigint'],
       ['activo', 'activo', 'boolean'], ['prueba', 'prueba', 'boolean'], ['debe_cambiar', 'debeCambiar', 'boolean'], ['aviso_password', 'avisoPassword', 'text'],
@@ -114,6 +114,8 @@ export async function conectar(url) {
     await pool.query(`create table if not exists ${t} (${cols.map(([c, , tipo]) => `${c} ${tipo}`).join(', ')}, extra jsonb, primary key (${pk.join(', ')}))`)
     await pool.query(`alter table ${t} ${[...cols, ['extra', 'extra', 'jsonb']].map(([c, , tipo]) => `add column if not exists ${c} ${tipo}`).join(', ')}`)
   }
+  // v1.6: el personal temporal entra a la plantilla sin correo (solo su número)
+  await pool.query('alter table usuarios alter column correo drop not null')
   return pool
 }
 
