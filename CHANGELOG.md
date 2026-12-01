@@ -14,6 +14,28 @@ Los incidentes (síntoma, causa, solución y prevención) se detallan en la [bit
 
 # Versión 1.5.1
 
+## [v1.5.1 · Fase 3] 2026-12-01: Todos los departamentos (super administrador) y Migrar actividades
+
+### Agregado
+- **Todos los departamentos** (menú del super administrador):
+  - Cada departamento con su gente: puesto, turno, encargado y acceso.
+  - **Mover** a una persona a otro departamento, eligiendo un encargado de ahí que pueda tenerla a su cargo.
+  - **Sacar** a una persona: su cuenta queda, pero sin departamento.
+  - **Bloquear** o **Desbloquear** su acceso.
+  - **Agregar persona**: va por la misma carga de plantilla y acepta personal temporal sin correo.
+  - Quien dirige un departamento o tiene gente a su cargo no se mueve desde aquí.
+- **Migrar actividades** (Ajustes, marcado "En desarrollo y pruebas"):
+  - Sube un Excel o CSV con número de empleado, actividad, fecha y turno; criticidad y estado son opcionales.
+  - El servidor revisa cada fila: que la persona esté a tu cargo, que la fecha exista y que turno, criticidad y estado sean válidos.
+  - Muestra una vista previa con los errores, y solo sin errores crea las actividades (hasta 500 por archivo).
+  - El CSV puede ir separado por coma o por punto y coma, y la fecha como AAAA-MM-DD o DD/MM/AAAA.
+- **El super administrador carga la plantilla de cualquier departamento**, aunque no trabaje en él.
+
+### Archivos
+- `server/app.js`, `server/app.test.js`, `src/Admin.jsx`, `src/Ajustes.jsx`, `src/plantilla.js`, `src/plantilla.test.js`, `src/Shell.jsx`, `src/comun.js`, `src/comun.test.js`, `src/en.js`, `src/index.css`, `DOCUMENTACION.md`
+
+---
+
 ## [v1.5.1 · Fase 2] 2026-12-01: Feedback y archivos en el chat
 
 ### Agregado

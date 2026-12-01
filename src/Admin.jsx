@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { TURNOS, api, depto, descargar, descargarCsv, dispositivo, fecha, fechaHora, hoy, registrarDeptos, rol, turnoLargo } from './comun.js'
+import { TURNOS, api, depto, lidera, descargar, descargarCsv, dispositivo, fecha, fechaHora, hoy, registrarDeptos, rol, turnoLargo } from './comun.js'
 import { Avatar } from './ui.jsx'
 import Icono from './Icono.jsx'
 import { t } from './i18n.js'
+import { FormPersona } from './Ajustes.jsx'
 
 // Panel del super administrador: Usuarios y Registros. Los cambios piden volver a escribir su contraseña
 // (el servidor responde confirmar: true); tras confirmarla, la acción se repite sola durante 5 minutos
@@ -600,5 +601,112 @@ function FilaPlantilla({ p, guardar, cancelar }) {
         <button type="button" className="btn btn-ghost btn-sm" onClick={cancelar}>{t('Cancelar')}</button>
       </td>
     </tr>
+  )
+}
+
+// Todos los departamentos (super administrador): su gente, y mover a otro departamento, sacar, bloquear o agregar
+export function DepartamentosAdmin({ user, avisar }) {
+  const [deptos, setDeptos] = useState(null)
+  const [clave, setClave] = useState('')
+  const [moviendo, setMoviendo] = useState(null)
+  const [agregando, setAgregando] = useState(false)
+  const [error, setError] = useState('')
+  const [dialogo, conConfirmacion] = useConfirmacion(user)
+  const cargar = useCallback(() => api('/api/admin/departamentos').then((d) => { registrarDeptos(d); setDeptos(d); setClave((c) => c || d[0]?.clave || '') })
+    .catch((e) => setError(e.message)), [])
+  useEffect(() => { cargar() }, [cargar])
+  if (error) return <p className="error" role="alert">{error}</p>
+  if (!deptos) return <p className="muted">{t('Cargando…')}</p>
+  const d = deptos.find((x) => x.clave === clave)
+
+  async function hacer(accion, aviso) {
+    try {
+      await conConfirmacion(accion)
+      avisar(aviso)
+      setMoviendo(null)
+      cargar()
+    } catch (e) { if (!e.cancelado) avisar(e.message) }
+  }
+  const mover = (p, dept, boss) => hacer(() => api(`/api/admin/usuarios/${p.no}/departamento`, { method: 'POST', body: { por: user.no, dept, boss } }),
+    dept ? t('{nombre} pasó a {depto}.', { nombre: p.name, depto: depto(dept) }) : t('{nombre} ya no está en un departamento.', { nombre: p.name }))
+  const bloquear = (p) => hacer(() => api(`/api/admin/usuarios/${p.no}`, { method: 'PATCH', body: { por: user.no, activo: !p.activo } }),
+    t(p.activo ? 'Acceso quitado: se cerraron sus sesiones.' : 'Acceso devuelto.'))
+
+  return (
+    <>
+      <div className="page-head">
+        <h1>{t('Todos los departamentos')}</h1>
+        <p>{t('Mueve personal entre departamentos, agrega a alguien, sácalo o bloquea su acceso.')}</p>
+      </div>
+      <div className="chips deptos-chips" role="group" aria-label={t('Departamento')}>
+        {deptos.map((x) => (
+          <button key={x.clave} aria-pressed={x.clave === clave} onClick={() => { setClave(x.clave); setMoviendo(null); setAgregando(false) }}>
+            {depto(x.clave)} <span className="mono">{x.personas.length}</span>
+          </button>
+        ))}
+      </div>
+      {d && (
+        <section className="card admin-depto">
+          <div className="row between" style={{ flexWrap: 'wrap', gap: 12 }}>
+            <div>
+              <h2 className="card-title" style={{ margin: 0 }}>{depto(d.clave)}</h2>
+              <p className="meta">{t('Gerente')}: {d.gerenteName ?? '—'}</p>
+            </div>
+            <button className="btn btn-primary btn-sm" onClick={() => setAgregando(!agregando)}><Icono nombre="plus" />{t('Agregar persona')}</button>
+          </div>
+          {agregando && (
+            <FormPersona clave={d.clave} user={user} lista={d.personas} sinYo cerrar={() => setAgregando(false)}
+              alGuardar={(r, nombre) => { setAgregando(false); avisar(t('{nombre} quedó en la plantilla por registrar: ya puede crear su cuenta.', { nombre })); cargar() }} />
+          )}
+          <div className="table-wrap" style={{ marginTop: 12 }}>
+            <table>
+              <thead><tr>{['Nombre', 'Puesto', 'Turno', 'Encargado', 'Acceso', ''].map((c, i) => <th key={i} scope="col">{c && t(c)}</th>)}</tr></thead>
+              <tbody>
+                {d.personas.map((p) => (
+                  <tr key={p.no}>
+                    <td><b>{p.name}</b><div className="meta"><span className="mono">{p.no}</span> · {p.email || t('Temporal: sin correo')}</div></td>
+                    <td>{rol(p.role)}</td>
+                    <td>{turnoLargo(p.shift)}</td>
+                    <td>{p.bossName ?? '—'}</td>
+                    <td>{p.activo ? <span className="tag suave">{t('Con acceso')}</span> : <span className="tag crit-critica">{t('Bloqueado')}</span>}</td>
+                    <td className="nowrap">
+                      {p.sa ? <span className="meta">{t('Super administrador')}</span> : <>
+                        <button className="btn btn-ghost btn-sm" onClick={() => setMoviendo(moviendo === p.no ? null : p.no)}>{t('Mover')}</button>
+                        <button className="btn btn-ghost btn-sm" onClick={() => mover(p, null)}>{t('Sacar')}</button>
+                        <button className={`btn btn-sm ${p.activo ? 'btn-ghost peligro' : 'btn-primary'}`} onClick={() => bloquear(p)}>{t(p.activo ? 'Bloquear' : 'Desbloquear')}</button>
+                      </>}
+                      {moviendo === p.no && <MoverDepto p={p} deptos={deptos} mover={mover} />}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {!d.personas.length && <p className="empty">{t('Este departamento no tiene personas.')}</p>}
+        </section>
+      )}
+      {dialogo}
+    </>
+  )
+}
+
+// A qué departamento y con qué encargado (de ese departamento y de mayor puesto; el gerente no lleva encargado)
+function MoverDepto({ p, deptos, mover }) {
+  const [dept, setDept] = useState(deptos.find((x) => x.clave !== p.dept)?.clave ?? '')
+  const posibles = (deptos.find((x) => x.clave === dept)?.personas ?? []).filter((x) => x.no !== p.no && lidera(x.role, p.role))
+  const [boss, setBoss] = useState('')
+  return (
+    <form className="mover-depto" onSubmit={(e) => { e.preventDefault(); mover(p, dept, p.role === 'gte' ? null : boss) }}>
+      <select aria-label={t('Departamento')} value={dept} onChange={(e) => { setDept(e.target.value); setBoss('') }}>
+        {deptos.map((x) => <option key={x.clave} value={x.clave}>{depto(x.clave)}</option>)}
+      </select>
+      {p.role !== 'gte' && (
+        <select aria-label={t('Encargado')} value={boss} onChange={(e) => setBoss(e.target.value)} required>
+          <option value="">{t('Encargado…')}</option>
+          {posibles.map((x) => <option key={x.no} value={x.no}>{x.name} · {rol(x.role)}</option>)}
+        </select>
+      )}
+      <button className="btn btn-primary btn-sm" disabled={p.role !== 'gte' && !boss}>{t('Mover')}</button>
+    </form>
   )
 }

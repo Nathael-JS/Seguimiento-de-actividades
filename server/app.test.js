@@ -1521,6 +1521,38 @@ test('feedback y adjuntos: cualquiera escribe con archivos; el super administrad
   assert.equal((await pedir(app, 'POST', `/api/actividades/${id}/comentarios`, { por: '10482', texto: '  ' })).code, 400)
 })
 
+test('departamentos del super administrador: ve todos, mueve personal, lo saca y carga plantilla en cualquiera', async () => {
+  const { adm, confirmar } = await conSA()
+  const todos = (await adm('GET', '/api/admin/departamentos')).body
+  assert.deepEqual(todos.map((d) => d.clave), ['lc', 'pf', 'smt'])
+  assert.ok(todos[0].personas.some((p) => p.no === '10482'))
+  await confirmar()
+  const mover = (no, dept, boss) => adm('POST', `/api/admin/usuarios/${no}/departamento`, { por: '90001', dept, boss })
+  assert.equal((await mover('10230', 'pf', '10620')).code, 409) // Diego lleva gente
+  assert.equal((await mover('10700', 'lc')).body.error, 'Dirige un departamento: no se mueve desde aquí.')
+  assert.equal((await mover('10482', 'pf', '10230')).code, 400) // encargado de otro departamento
+  const jorge = (await mover('10482', 'pf', '10620')).body
+  assert.deepEqual([jorge.dept, jorge.boss], ['pf', '10620'])
+  assert.equal((await mover('10482', null)).body.dept, null)
+  // Plantilla de cualquier departamento, aunque no trabaje en él
+  const fila = { no: '20040', name: 'Nueva Persona', email: '', role: 'tec', shift: 'A', boss: '10620' }
+  assert.equal((await adm('POST', '/api/departamentos/pf/plantilla', { por: '90001', filas: [fila] })).code, 200)
+})
+
+test('migrar actividades: revisa cada fila (a su cargo, fecha, turno, criticidad, estado) y crea solo si todo está bien', async () => {
+  const app = build()
+  const fila = (cambios = {}) => ({ para: '10482', texto: 'Inventario de refacciones', fecha: '2026-12-02', turno: 'A', criticidad: 'alta', estado: 'done', ...cambios })
+  const migrar = (filas, soloRevisar) => pedir(app, 'POST', '/api/actividades/migrar', { por: '10230', filas, soloRevisar })
+  const r = (await migrar([fila(), fila({ para: '10604' }), fila({ fecha: '2026-02-31' }), fila({ turno: '7' }), fila({ criticidad: 'x' })], true)).body
+  assert.deepEqual(r.filas.map((f) => f.error), [null, 'Esa persona no está a tu cargo.', 'Fecha inválida (AAAA-MM-DD).', 'Turno inválido: 1, 2, 3 o 4.', 'Criticidad desconocida.'])
+  const antes = app.estado.actividades.length
+  assert.equal((await migrar([fila(), fila({ para: '10604' })])).code, 400) // con errores no guarda nada
+  assert.equal(app.estado.actividades.length, antes)
+  assert.equal((await migrar([fila(), fila({ estado: '' })])).body.creadas, 2)
+  assert.deepEqual(app.estado.actividades.slice(-2).map((a) => [a.status, a.migrada, a.by]), [['done', true, '10230'], ['pending', true, '10230']])
+  assert.equal((await pedir(app, 'POST', '/api/actividades/migrar', { por: '10482', filas: [fila()] })).code, 403) // técnico
+})
+
 test('Senior y Full: se asignan actividades, eligen su equipo y cargan plantilla (el Full, con acceso de su gerente)', async () => {
   const app = build()
   // Diego (Full) se asigna a sí mismo

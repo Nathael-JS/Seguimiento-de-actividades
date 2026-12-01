@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { TURNOS, api, depto, lidera, registrarDeptos, rol, turnoLargo } from './comun.js'
+import { TURNOS, api, criticidad, depto, estado as nombreEstado, lidera, registrarDeptos, rol, turnoLargo } from './comun.js'
 import Icono from './Icono.jsx'
-import { filasDePlantilla } from './plantilla.js'
+import { filasDeMigracion, filasDePlantilla, leerCsv } from './plantilla.js'
 import { t } from './i18n.js'
 
 // Ajustes del gerente: los departamentos que dirige, crear uno nuevo y cargar la plantilla de su gente
@@ -25,6 +25,7 @@ export default function Ajustes({ user, avisar }) {
         <p>{t('Elige a tu equipo y, con acceso, carga la plantilla de tu departamento.')}</p>
       </div>
       <AsignarEquipo user={user} personas={personas} alCambiar={cargar} avisar={avisar} />
+      <Migrar user={user} avisar={avisar} />
       {!user.ajustes ? <PedirAcceso user={user} avisar={avisar} /> : <div className="ajustes">
         {user.role === 'gte' && <section className="card">
           <h2 className="card-title">{t('Tus departamentos')}</h2>
@@ -39,6 +40,73 @@ export default function Ajustes({ user, avisar }) {
       </div>}
       {user.ajustes && <VerPlantilla user={user} deptos={deptos} personas={personas} alCambiar={cargar} avisar={avisar} />}
     </>
+  )
+}
+
+// Migrar actividades (en desarrollo y pruebas): de un Excel o CSV con columnas número, actividad, fecha, turno y
+// opcionales criticidad y estado. Primero se revisa en el servidor (vista previa) y solo sin errores se guarda
+function Migrar({ user, avisar }) {
+  const [archivo, setArchivo] = useState('')
+  const [revision, setRevision] = useState(null)
+  const [error, setError] = useState('')
+  const [enviando, setEnviando] = useState(false)
+  const filas = revision?.filas.map(({ para, texto, fecha, turno, criticidad, estado }) => ({ para, texto, fecha, turno, criticidad, estado }))
+  const enviar = (soloRevisar, lista = filas) => api('/api/actividades/migrar', { method: 'POST', body: { por: user.no, filas: lista, soloRevisar } })
+
+  async function leer(file) {
+    setError('')
+    setRevision(null)
+    if (!file) return
+    setArchivo(file.name)
+    try {
+      const hoja = /\.csv$/i.test(file.name) ? leerCsv(await file.text()) : await (await import('read-excel-file/browser')).readSheet(file)
+      const { faltan, filas: leidas } = filasDeMigracion(hoja)
+      if (faltan.length) return setError(t('Faltan columnas: {columnas}. Usa número, actividad, fecha y turno (criticidad y estado opcionales).', { columnas: faltan.join(', ') }))
+      if (!leidas.length) return setError(t('El archivo no tiene filas.'))
+      setRevision(await enviar(true, leidas.slice(0, 500)))
+    } catch (e) { setError(e.message || t('No se pudo leer el archivo.')) }
+  }
+  async function migrar() {
+    setEnviando(true)
+    try {
+      const r = await enviar(false)
+      avisar(t('{n} actividades migradas.', { n: r.creadas }))
+      setRevision(null)
+      setArchivo('')
+    } catch (e) { setError(e.message) } finally { setEnviando(false) }
+  }
+  return (
+    <section className="card migrar">
+      <div className="row between" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <h2 className="card-title" style={{ margin: 0 }}>{t('Migrar actividades')}</h2>
+        <span className="tag beta">{t('En desarrollo y pruebas')}</span>
+      </div>
+      <p className="muted">{t('Sube un Excel (.xlsx) o CSV con: número de empleado, actividad, fecha, turno y, si quieres, criticidad y estado. Revisa la vista previa antes de migrar.')}</p>
+      <label className="soltar">
+        <input type="file" accept=".xlsx,.csv" onChange={(e) => { leer(e.target.files[0]); e.target.value = '' }} />
+        <Icono nombre="upload" />
+        <span><b>{archivo || t('Elige el archivo')}</b><small>{t('.xlsx o .csv; hasta 500 filas.')}</small></span>
+      </label>
+      {error && <p className="error" role="alert">{error}</p>}
+      {revision && <>
+        <p className={revision.conError ? 'error' : 'meta'}>{t(revision.conError ? '{n} filas con error: corrige el archivo y vuelve a subirlo.' : 'Todo bien: {n} actividades listas para migrar.', { n: revision.conError || revision.filas.length })}</p>
+        <div className="table-wrap">
+          <table>
+            <thead><tr>{['Número', 'Actividad', 'Fecha', 'Turno', 'Criticidad', 'Estado', ''].map((c, i) => <th key={i} scope="col">{c && t(c)}</th>)}</tr></thead>
+            <tbody>
+              {revision.filas.slice(0, 100).map((f, i) => (
+                <tr key={i} className={f.error ? 'con-error' : ''}>
+                  <td className="mono">{f.para}</td><td>{f.texto}</td><td className="mono">{f.fecha}</td><td>{['A', 'B', 'C', 'D'].includes(f.turno) ? turnoLargo(f.turno) : f.turno}</td><td>{f.criticidad && criticidad(f.criticidad)}</td><td>{f.estado && nombreEstado(f.estado)}</td>
+                  <td>{f.error ? <span className="error">{t(f.error)}</span> : <Icono nombre="check" />}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {revision.filas.length > 100 && <p className="meta">{t('Se muestran 100 de {n} filas.', { n: revision.filas.length })}</p>}
+        <div className="row end"><button className="btn btn-primary" disabled={enviando || revision.conError > 0} onClick={migrar}>{t('Migrar {n} actividades', { n: revision.filas.length })}</button></div>
+      </>}
+    </section>
   )
 }
 
@@ -166,12 +234,13 @@ function VerPlantilla({ user, deptos, personas, alCambiar, avisar }) {
 }
 
 // Alta o corrección de una persona de la plantilla. El encargado se elige entre quienes pueden tenerla a su cargo
-function FormPersona({ p, clave, user, lista, cerrar, alGuardar }) {
-  const [d, setD] = useState({ no: p?.no ?? '', name: p?.name ?? '', email: p?.email ?? '', role: p?.role ?? 'tec', shift: p?.shift ?? 'A', area: p?.area ?? '', boss: p?.boss ?? user.no })
+// sinYo: el super administrador agrega a un departamento donde no está; el encargado sale de la lista del departamento
+export function FormPersona({ p, clave, user, lista, cerrar, alGuardar, sinYo = false }) {
+  const [d, setD] = useState({ no: p?.no ?? '', name: p?.name ?? '', email: p?.email ?? '', role: p?.role ?? 'tec', shift: p?.shift ?? 'A', area: p?.area ?? '', boss: p?.boss ?? (sinYo ? '' : user.no) })
   const [error, setError] = useState('')
   const [enviando, setEnviando] = useState(false)
   const set = (k) => (e) => setD({ ...d, [k]: e.target.value })
-  const encargados = [{ no: user.no, name: t('Tú'), role: user.role }, ...lista.filter((x) => x.no !== d.no)].filter((x) => lidera(x.role, d.role))
+  const encargados = [...(sinYo ? [] : [{ no: user.no, name: t('Tú'), role: user.role }]), ...lista.filter((x) => x.no !== d.no)].filter((x) => lidera(x.role, d.role))
   async function guardar(e) {
     e.preventDefault()
     setError('')
@@ -193,7 +262,7 @@ function FormPersona({ p, clave, user, lista, cerrar, alGuardar }) {
         <label className="field"><span>{t('Nombre completo')}</span><input maxLength={100} required value={d.name} onChange={set('name')} /></label>
         <label className="field"><span>{t('Correo electrónico')} <small className="muted">({t('vacío: personal temporal')})</small></span><input type="email" maxLength={100} value={d.email} onChange={set('email')} /></label>
         <label className="field"><span>{t('Puesto')}</span>
-          <select value={d.role} onChange={(e) => setD({ ...d, role: e.target.value, boss: user.no })}>
+          <select value={d.role} onChange={(e) => setD({ ...d, role: e.target.value, boss: sinYo ? '' : user.no })}>
             {['tec', 'jr', 'full', 'sr'].map((r) => <option key={r} value={r}>{rol(r)}</option>)}
           </select>
         </label>
@@ -201,7 +270,7 @@ function FormPersona({ p, clave, user, lista, cerrar, alGuardar }) {
           <select value={d.shift} onChange={set('shift')}>{Object.keys(TURNOS).map((k) => <option key={k} value={k}>{turnoLargo(k)}</option>)}</select>
         </label>
         <label className="field"><span>{t('Encargado')}</span>
-          <select value={d.boss} onChange={set('boss')}>{encargados.map((x) => <option key={x.no} value={x.no}>{x.name}{x.no !== user.no ? ` · ${rol(x.role)}` : ''}</option>)}</select>
+          <select value={d.boss} onChange={set('boss')} required>{sinYo && <option value="">{t('Elige…')}</option>}{encargados.map((x) => <option key={x.no} value={x.no}>{x.name}{x.no !== user.no ? ` · ${rol(x.role)}` : ''}</option>)}</select>
         </label>
         <label className="field"><span>{t('Área')} <small className="muted">({t('opcional')})</small></span><input maxLength={60} value={d.area} onChange={set('area')} /></label>
       </div>

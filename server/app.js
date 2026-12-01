@@ -19,6 +19,7 @@ const lidera = (jefe, sub) => RANGO[jefe] <= 2 && (RANGO[jefe] < RANGO[sub] || (
 // Super administrador: role 'sa', o 'sr' con sa = true si un gerente lo integró a la plantilla de su departamento
 const esSA = (u) => !!u && (u.role === 'sa' || u.sa === true)
 const ESTADOS = ['done', 'progress', 'pending', 'incomplete']
+const NIVELES_CRIT = ['simple', 'normal', 'alta', 'critica']
 
 const noEmpleado = { type: 'string', pattern: '^\\d{1,10}$' }
 const texto = (max) => ({ type: 'string', maxLength: max })
@@ -579,7 +580,8 @@ export function build({ superadmins = [], estado: cargado, guardar, salud, cuent
   })
   const RUTAS_SA = new Set(['/api/sesion', '/api/inicio/:no', '/api/perfil/:no', '/api/perfil/:no/foto', '/api/perfil/:no/password',
     '/api/notificaciones/:no', '/api/notificaciones/:no/leidas', '/api/notificaciones/:no/:id/leida', '/api/fotos/:empleado',
-    '/api/feedback/:no', '/api/feedback', '/api/feedback/:id/mensajes', '/api/feedback/:id', '/api/adjuntos/:id'])
+    '/api/feedback/:no', '/api/feedback', '/api/feedback/:id/mensajes', '/api/feedback/:id', '/api/adjuntos/:id',
+    '/api/departamentos/:clave/plantilla'])
   const SIN_CAMBIO = new Set(['/api/sesion', '/api/perfil/:no/password'])
 
   // Paso 1: usuario y contraseña. Si son correctos se genera el código del paso 2
@@ -863,7 +865,8 @@ export function build({ superadmins = [], estado: cargado, guardar, salud, cuent
     const { clave } = req.params
     const { por, filas, soloRevisar } = req.body
     const yo = empleado(por)
-    if (!yo || !puedeAjustes(yo) || !deptosDe(por).includes(clave)) {
+    if (!departamentos.some((d) => d.clave === clave)) return reply.code(404).send({ error: 'Departamento no encontrado.' })
+    if (!yo || !(esSA(yo) || (puedeAjustes(yo) && deptosDe(por).includes(clave)))) {
       return reply.code(403).send({ error: 'Solo el gerente o un Senior del departamento (o un Full con acceso) carga su plantilla.' })
     }
     const enArchivo = new Map(filas.map((f) => [f.no, f]))
@@ -1995,6 +1998,68 @@ export function build({ superadmins = [], estado: cargado, guardar, salud, cuent
     usuarios.splice(usuarios.indexOf(u), 1)
     registrar(req, 'admin-plantilla', { no: u.no, por: req.sesion.no, detalle: `eliminada: ${u.name} ${u.email}` })
     return { ok: true }
+  })
+
+  // ── Departamentos (super administrador): todos, con su gente; mover a alguien a otro departamento o sacarlo ──
+  app.get('/api/admin/departamentos', async () => departamentos.map((d) => ({
+    ...d, gerenteName: empleado(d.gerente)?.name ?? null,
+    personas: usuarios.filter((u) => u.dept === d.clave).map(vistaUsuario).sort((a, b) => RANGO[a.role] - RANGO[b.role] || a.name.localeCompare(b.name)),
+  })))
+  const moverDeptoSchema = { ...porEmpleadoAdmin, body: objeto(['por', 'dept'], { por: noEmpleado, dept: { anyOf: [claveDepto, { type: 'null' }] }, boss: { anyOf: [noEmpleado, { type: 'null' }] } }) }
+  // dept null: sale del departamento (la cuenta queda, sin departamento). Si lleva gente, primero hay que moverla
+  app.post('/api/admin/usuarios/:empleado/departamento', { schema: moverDeptoSchema }, async (req, reply) => {
+    if (!confirmado(req, reply)) return
+    const u = destino(req, reply)
+    if (!u) return
+    const { dept, boss = null } = req.body
+    if (dept && !departamentos.some((d) => d.clave === dept)) return reply.code(404).send({ error: 'Departamento no encontrado.' })
+    if (departamentos.some((x) => x.gerente === u.no)) return reply.code(409).send({ error: 'Dirige un departamento: no se mueve desde aquí.' })
+    if (usuarios.some((x) => x.boss === u.no)) return reply.code(409).send({ error: 'Tiene gente a su cargo: muévela primero en Jerarquía.' })
+    const jefe = boss && empleado(boss)
+    if (dept && u.role !== 'gte' && !(jefe && jefe.dept === dept && lidera(jefe.role, u.role))) {
+      return reply.code(400).send({ error: 'Elige un encargado de ese departamento que pueda tenerlo a su cargo.' })
+    }
+    usuarios.forEach((x) => { if (x.ayudantes?.includes(u.no)) x.ayudantes = x.ayudantes.filter((n) => n !== u.no) })
+    Object.assign(u, { dept, boss: dept && u.role !== 'gte' ? boss : null, ayudantes: [] })
+    if (dept) notificar({ for: u.no, kind: 'jerarquia', who: req.sesion.no, nuevo: u.boss ?? '' })
+    registrar(req, 'admin-usuario', { no: u.no, por: req.sesion.no, detalle: dept ? `departamento=${dept}, encargado=${u.boss ?? '—'}` : 'sin departamento' })
+    return vistaUsuario(u)
+  })
+
+  // ── Migrar actividades (en desarrollo y pruebas): filas de un Excel/CSV, con revisión antes de guardar ──────
+  const filaMigrar = objeto(['para', 'texto', 'fecha', 'turno'], {
+    para: { type: 'string', maxLength: 10 }, texto: { type: 'string', maxLength: 200 }, fecha: { type: 'string', maxLength: 10 },
+    turno: { type: 'string', maxLength: 1 }, criticidad: { type: 'string', maxLength: 10 }, estado: { type: 'string', maxLength: 12 },
+  })
+  const migrarSchema = { body: objeto(['por', 'filas'], { por: noEmpleado, filas: { type: 'array', minItems: 1, maxItems: 500, items: filaMigrar }, soloRevisar: { type: 'boolean' } }) }
+  app.post('/api/actividades/migrar', { schema: migrarSchema }, async (req, reply) => {
+    const { por, filas, soloRevisar } = req.body
+    const yo = empleado(por)
+    if (!esEncargado(yo)) return reply.code(403).send({ error: 'Solo los encargados migran actividades.' })
+    const suyos = new Set(asignables(yo).map((e) => e.no))
+    const revision = filas.map((f) => ({
+      ...f,
+      error: !suyos.has(f.para) ? 'Esa persona no está a tu cargo.'
+        : f.texto.trim().length < 3 ? 'Falta la actividad.'
+        : !/^\d{4}-\d{2}-\d{2}$/.test(f.fecha) || new Date(`${f.fecha}T00:00:00Z`).toISOString?.().slice(0, 10) !== f.fecha ? 'Fecha inválida (AAAA-MM-DD).'
+        : !['A', 'B', 'C', 'D'].includes(f.turno) ? 'Turno inválido: 1, 2, 3 o 4.'
+        : f.criticidad && !NIVELES_CRIT.includes(f.criticidad) ? 'Criticidad desconocida.'
+        : f.estado && !ESTADOS.includes(f.estado) ? 'Estado desconocido.'
+        : null,
+    }))
+    const conError = revision.filter((f) => f.error).length
+    if (soloRevisar || conError) return reply.code(conError && !soloRevisar ? 400 : 200).send({ filas: revision, conError })
+    const at = ahora()
+    for (const f of filas) {
+      const estado = f.estado || 'pending'
+      actividades.push({
+        id: siguienteId(actividades), to: f.para, by: por, date: f.fecha, shift: f.turno, at, text: f.texto.trim(),
+        pct: estado === 'done' ? 100 : 0, status: estado, mgr: '', note: '', criticidad: f.criticidad || 'normal', migrada: true,
+        ...(estado === 'done' && { doneAt: at }),
+      })
+    }
+    registrar(req, 'migracion', { no: por, detalle: `${filas.length} actividades` })
+    return { filas: revision, conError: 0, creadas: filas.length }
   })
 
   // Registros: solo lectura, del más nuevo al más viejo. q busca en número, nombre, usuario escrito, IP y detalle

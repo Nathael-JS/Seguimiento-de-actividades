@@ -22,6 +22,7 @@ const PAGINAS = {
   usuarios: lazy(() => import('./Admin.jsx').then((m) => ({ default: m.Usuarios }))),
   registros: lazy(() => import('./Admin.jsx').then((m) => ({ default: m.Registros }))),
   plantillas: lazy(() => import('./Admin.jsx').then((m) => ({ default: m.Plantillas }))),
+  'admin-deptos': lazy(() => import('./Admin.jsx').then((m) => ({ default: m.DepartamentosAdmin }))),
   perfil: lazy(() => import('./Perfil.jsx')),
   feedback: lazy(() => import('./Feedback.jsx')),
 }

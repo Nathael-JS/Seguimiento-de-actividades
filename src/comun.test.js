@@ -10,7 +10,7 @@ test('Tablero para todos; Actividades asignadas para todos menos el Gerente; Dep
   assert.ok(rutas('sr', true).includes('mis-actividades'))
   assert.ok(!rutas('gte', true).includes('mis-actividades'))
   assert.ok(rutas('gte', true).includes('ajustes') && rutas('sr', true).includes('ajustes')) // Ajustes: todos los encargados
-  assert.deepEqual(rutas('sa', false), ['usuarios', 'registros', 'plantillas', 'feedback', 'perfil']) // el super administrador solo administra
+  assert.deepEqual(rutas('sa', false), ['usuarios', 'registros', 'admin-deptos', 'plantillas', 'feedback', 'perfil']) // el super administrador solo administra
   assert.ok(!rutas('gte', true).includes('usuarios'))
   // integrado a un departamento: lo de un Senior más la administración
   const saSr = modulosDe({ role: 'sr', sa: true, encargado: true }).map((m) => m.ruta)

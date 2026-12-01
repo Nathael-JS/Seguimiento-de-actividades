@@ -378,6 +378,9 @@ Todas responden JSON. Sin sesión: **401** `{ sesion: false }`. Con el número d
 | POST | `/api/actividades/:id/comentarios` | Involucrados | Agregar un comentario (1 a 1000 caracteres; avisa a la persona y a su encargado) |
 | POST | `/api/actividades/:id/revision` | Encargado | Urgente vencida: `reabrir`, `cerrar` o `eliminar`, con motivo |
 | GET | `/api/historial/:no?desde&hasta` | Encargado | Terminadas, cerradas, heredadas y eliminadas de su gente (máximo 500) |
+| GET | `/api/admin/departamentos` | Super admin | Todos los departamentos con su gente |
+| POST | `/api/admin/usuarios/:empleado/departamento` | Super admin | Mover a otro departamento (con encargado) o sacar (`dept: null`); pide confirmación |
+| POST | `/api/actividades/migrar` | Encargado | Migrar actividades de un Excel/CSV: `soloRevisar` da la vista previa; sin errores, las crea (hasta 500) |
 | GET | `/api/feedback/:no` | Propio (super admin: todos) | Comentarios de Feedback con su conversación |
 | POST | `/api/feedback` | Sesión | Nuevo comentario (texto y hasta 3 imágenes/PDF de 2 MB) |
 | POST | `/api/feedback/:id/mensajes` | Autor o super admin | Responder (cerrado: solo el super admin) |
