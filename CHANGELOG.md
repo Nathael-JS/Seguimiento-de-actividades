@@ -14,6 +14,33 @@ Los incidentes (síntoma, causa, solución y prevención) se detallan en la [bit
 
 # Versión 1.5.1
 
+## [v1.5.1 · Fase 1] 2026-12-01: Permisos de Senior y Full, Asignar equipo, personal temporal y super administrador como gerente
+
+### Agregado
+- **Autoasignarse:** el Senior y el Full también se asignan actividades a sí mismos, como el gerente.
+- **Ajustes para encargados:**
+  - El Senior carga y corrige la plantilla de su departamento.
+  - El Full pide acceso con "Pedir acceso"; le llega el aviso a su gerente y a los super administradores. Su gerente lo da en Ajustes → Plantilla, y un super administrador en Usuarios → ficha.
+  - Crear y renombrar departamentos sigue siendo solo del gerente.
+- **Asignar equipo (Ajustes):** cada encargado marca a quién lleva a su cargo dentro de su departamento, según las reglas de puesto. Al desmarcar a alguien, regresa a su propio encargado. Se refleja en la Jerarquía y la persona recibe el aviso.
+- **Personal temporal:** se agrega a la plantilla solo con su número, con el correo vacío, y se le pueden asignar actividades. Podrá crear su cuenta cuando le pongan su correo. Si una fila llega sin correo, la persona conserva el que ya tenía.
+- **Super administrador como gerente:**
+  - Elige un departamento en Usuarios → "Trabajar como gerente en" y ahí trabaja como gerente, sin dejar de administrar.
+  - Si un gerente lo integra en su plantilla, también queda como gerente (antes quedaba como Senior).
+  - Con "Ningún departamento", vuelve a solo administrar.
+- **Usuarios:** filtro por departamento, y el administrador edita el nombre de una persona en su ficha.
+
+### Corregido
+- **Menú ⋯ del Kanban detrás de la tarjeta de abajo** en navegadores sin `:has()`: ahora la app marca la tarjeta abierta desde el código.
+
+### Advertencias
+- **Base de datos:** la columna `usuarios.correo` deja de ser obligatoria, para el personal temporal. El cambio se aplica solo al arrancar.
+
+### Archivos
+- `server/app.js`, `server/app.test.js`, `server/db.js`, `src/Ajustes.jsx`, `src/Admin.jsx`, `src/Tablero.jsx`, `src/Escena3D.jsx`, `src/comun.js`, `src/comun.test.js`, `src/plantilla.js`, `src/ui.jsx`, `src/en.js`, `src/index.css`, `DOCUMENTACION.md`
+
+---
+
 ## [v1.5.1] 2026-11-24: QR nuevo para la app autenticadora
 
 ### Agregado

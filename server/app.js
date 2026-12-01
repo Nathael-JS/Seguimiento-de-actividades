@@ -55,10 +55,11 @@ const objeto = (requeridos, properties) => ({ type: 'object', required: requerid
 
 const crearDeptoSchema = { body: objeto(['por', 'nombre'], { por: noEmpleado, nombre: { type: 'string', minLength: 3, maxLength: 60, pattern: '\\S' } }) }
 // Una fila por empleado; las reglas que dependen de otros (encargado, correo repetido) las revisa el servidor
-const filaPlantilla = objeto(['no', 'name', 'email', 'role', 'shift', 'boss'], {
+// email vacío: personal temporal, solo con su número; se registra cuando le ponen su correo
+const filaPlantilla = objeto(['no', 'name', 'role', 'shift', 'boss'], {
   no: { type: 'string', pattern: '^\\d{4,10}$' },
   name: { type: 'string', minLength: 3, maxLength: 100, pattern: '\\S' },
-  email: { type: 'string', format: 'email', maxLength: 100 },
+  email: { anyOf: [{ type: 'string', format: 'email', maxLength: 100 }, { const: '' }] },
   role: { enum: ['tec', 'jr', 'full', 'sr'] },
   shift: { enum: ['A', 'B', 'C', 'D'] },
   area: { type: 'string', maxLength: 100 },
@@ -78,7 +79,7 @@ const confirmarSchema = { body: objeto(['por', 'password'], { por: noEmpleado, p
 const editarUsuarioSchema = {
   ...porEmpleadoAdmin,
   body: objeto(['por'], {
-    por: noEmpleado, shift: { enum: ['A', 'B', 'C', 'D'] }, role: { enum: ['tec', 'jr', 'full', 'sr', 'gte'] }, activo: { type: 'boolean' },
+    por: noEmpleado, name: { type: 'string', minLength: 3, maxLength: 100, pattern: '\\S' }, shift: { enum: ['A', 'B', 'C', 'D'] }, role: { enum: ['tec', 'jr', 'full', 'sr', 'gte'] }, activo: { type: 'boolean' },
   }),
 }
 const accionAdminSchema = { ...porEmpleadoAdmin, body: objeto(['por'], { por: noEmpleado }) }
@@ -415,6 +416,9 @@ export function build({ superadmins = [], estado: cargado, guardar, salud, cuent
   const buscar = (id) =>
     usuarios.find((u) => u.email === id || u.email.split('@')[0] === id || u.no === id)
   // Departamentos de alguien: el suyo y los que dirige como gerente
+  // Ajustes (cargar plantilla, asignar equipo): gerente y Senior; el Full cuando su gerente o un super administrador
+  // le da acceso
+  const puedeAjustes = (u) => u.role === 'gte' || u.role === 'sr' || (u.role === 'full' && u.ajustes === true)
   const deptosDe = (no) => [...new Set([empleado(no)?.dept, ...departamentos.filter((d) => d.gerente === no).map((d) => d.clave)])]
   // Todos los empleados debajo de `no` en la jerarquía, directos e indirectos; nunca de un departamento ajeno, salvo
   // un gerente a cargo de otro: entra con los departamentos que dirige. `vistos` evita un ciclo si los datos lo tuvieran
@@ -432,7 +436,8 @@ export function build({ superadmins = [], estado: cargado, guardar, salud, cuent
   // Su gente: su equipo en la jerarquía y sus ayudantes, sin repetir
   const gente = (u) => [...new Map([...equipo(u.no), ...ayudantesDe(u)].map((e) => [e.no, e])).values()]
   // A quién puede asignar un encargado: su gente; el gerente, también a sí mismo (y solo él o su gerente lo hacen)
-  const asignables = (u) => (u.role === 'gte' ? [u, ...gente(u)] : gente(u))
+  // Todo encargado (gerente, Senior, Full) se puede asignar actividades a sí mismo
+  const asignables = (u) => [u, ...gente(u)]
   // Una actividad heredada queda en el historial (reportes) pero sale de listas e indicadores
   // (una urgente eliminada en su revisión tampoco: queda solo en el historial)
   const vigentes = () => actividades.filter((a) => !a.handedTo && !a.eliminada)
@@ -517,7 +522,7 @@ export function build({ superadmins = [], estado: cargado, guardar, salud, cuent
   }
 
   const sesion = (u) => ({
-    no: u.no, name: u.name, role: u.role, sa: esSA(u), dept: u.dept, shift: u.shift, area: u.area, encargado: esEncargado(u),
+    no: u.no, name: u.name, role: u.role, sa: esSA(u), dept: u.dept, shift: u.shift, area: u.area, encargado: esEncargado(u), ajustes: puedeAjustes(u),
     ...(u.debeCambiar && { debeCambiar: true }),
   })
 
@@ -787,12 +792,13 @@ export function build({ superadmins = [], estado: cargado, guardar, salud, cuent
     if (!esEncargado(empleado(req.sesion.no))) return reply.code(403).send({ error: 'Solo los encargados ven la plantilla.' })
     const rate = conRateDe(req.query)
     const depts = deptosDe(req.sesion.no)
-    const gerente = empleado(req.sesion.no).role === 'gte'
+    const gerente = puedeAjustes(empleado(req.sesion.no))
     return usuarios
       .filter((u) => depts.includes(u.dept))
-      // El correo, el encargado y si ya se registró, solo para el gerente: es quien corrige la plantilla (Ajustes)
-      .map(({ no, name, role, dept, shift, area, email, boss, porRegistrar }) => ({
-        no, name, role, dept, shift, area, ...(gerente && { email, boss, porRegistrar: !!porRegistrar }), ...rate(no),
+      // El correo y si ya se registró, solo para quien corrige la plantilla (Ajustes); el encargado, para Asignar equipo
+      .map(({ no, name, role, dept, shift, area, email, boss, porRegistrar, ajustes, ajustesPedido }) => ({
+        no, name, role, dept, shift, area, boss, ...rate(no),
+        ...(gerente && { email, porRegistrar: !!porRegistrar, ajustes: !!ajustes, ajustesPedido: !!ajustesPedido }),
       }))
       .sort((a, b) => RANGO[a.role] - RANGO[b.role] || a.name.localeCompare(b.name))
   })
@@ -852,10 +858,11 @@ export function build({ superadmins = [], estado: cargado, guardar, salud, cuent
     const { clave } = req.params
     const { por, filas, soloRevisar } = req.body
     const yo = empleado(por)
-    if (yo?.role !== 'gte' || !deptosDe(por).includes(clave)) {
-      return reply.code(403).send({ error: 'Solo el gerente que dirige el departamento carga su plantilla.' })
+    if (!yo || !puedeAjustes(yo) || !deptosDe(por).includes(clave)) {
+      return reply.code(403).send({ error: 'Solo el gerente o un Senior del departamento (o un Full con acceso) carga su plantilla.' })
     }
     const enArchivo = new Map(filas.map((f) => [f.no, f]))
+    const correo = (f) => (f.email ?? '').trim().toLowerCase() || null
     const resultado = filas.map((f, i) => {
       const actual = empleado(f.no)
       const jefe = enArchivo.get(f.boss) ?? empleado(f.boss) // puede venir en el mismo archivo
@@ -864,16 +871,16 @@ export function build({ superadmins = [], estado: cargado, guardar, salud, cuent
       // puesto: así la jerarquía nunca hace ciclos
       const rangoOk = jefe && lidera(jefe.role, f.role) &&
         usuarios.every((u) => u.boss !== f.no || enArchivo.has(u.no) || lidera(f.role, u.role))
-      // Un super administrador puede ir en la plantilla (como Senior) del primer departamento que lo integre
+      // Un super administrador puede ir en la plantilla (como gerente) del primer departamento que lo integre
       const sa = esSA(actual)
       const error =
         filas.findIndex((x) => x.no === f.no) !== i ? 'Número repetido en el archivo.'
           : f.no === por ? 'Tú no vas en la plantilla: ya diriges el departamento.'
           : sa && actual.dept && actual.dept !== clave ? 'Ese super administrador ya está en otro departamento.'
-          : sa && (f.role !== 'sr' || f.email.trim().toLowerCase() !== actual.email) ? 'Un super administrador entra como Senior (sr) y con su correo.'
+          : sa && (f.email ?? '').trim().toLowerCase() !== actual.email ? 'Un super administrador entra con su correo.'
           : actual && !sa && actual.dept !== clave ? 'Ese número es de otro departamento.'
-          : usuarios.some((u) => u.email === f.email.trim().toLowerCase() && u.no !== f.no) ||
-            filas.findIndex((x) => x.email.trim().toLowerCase() === f.email.trim().toLowerCase()) !== i ? 'Ese correo ya lo usa otra persona.'
+          : correo(f) && (usuarios.some((u) => u.email === correo(f) && u.no !== f.no) ||
+            filas.findIndex((x) => correo(x) === correo(f)) !== i) ? 'Ese correo ya lo usa otra persona.'
           : !jefeDelDepto ? 'El encargado no existe en este departamento.'
           : !rangoOk ? 'El encargado debe ser Ing. Full, Senior o Gerente, de mayor puesto que la persona.'
           : null
@@ -884,10 +891,11 @@ export function build({ superadmins = [], estado: cargado, guardar, salud, cuent
     // Las nuevas quedan por registrar: cada persona se registra con su número y correo (ver /api/registro)
     let creados = 0
     for (const f of filas) {
-      const datos = { name: f.name.trim(), email: f.email.trim().toLowerCase(), role: f.role, shift: f.shift, boss: f.boss, dept: clave }
       const actual = empleado(f.no)
+      // Sin correo en la fila: se conserva el que ya tenía (solo el personal temporal queda sin correo)
+      const datos = { name: f.name.trim(), email: correo(f) ?? actual?.email ?? null, role: f.role, shift: f.shift, boss: f.boss, dept: clave }
       // Del super administrador no se toca su nombre ni su correo: vienen de SUPERADMINS
-      if (actual && esSA(actual)) Object.assign(actual, { role: 'sr', shift: f.shift, boss: f.boss, dept: clave }, f.area?.trim() && { area: f.area.trim() })
+      if (actual && esSA(actual)) Object.assign(actual, { role: 'gte', shift: f.shift, boss: null, dept: clave }, f.area?.trim() && { area: f.area.trim() })
       else if (actual) Object.assign(actual, datos, f.area?.trim() && { area: f.area.trim() })
       else {
         usuarios.push({ no: f.no, ...datos, area: f.area?.trim() || '', pwdChanged: ahora(), password: null, porRegistrar: true })
@@ -1066,6 +1074,58 @@ export function build({ superadmins = [], estado: cargado, guardar, salud, cuent
     for (const no of ayudantes) if (!lider.ayudantes?.includes(no)) notificar({ for: no, kind: 'ayudante', who: lider.no })
     lider.ayudantes = ayudantes
     return ayudantesDe(lider).map(({ no, name, role, shift }) => ({ no, name, role, shift }))
+  })
+
+  // Asignar equipo (Ajustes): un encargado toma a alguien de su departamento que su puesto puede tener a su cargo
+  // (lidera), o lo regresa a su propio encargado. Sin ciclos: nadie de quien él depende
+  const miEquipoSchema = { body: objeto(['por', 'empleado', 'en'], { por: noEmpleado, empleado: noEmpleado, en: { type: 'boolean' } }) }
+  app.post('/api/mi-equipo', { schema: miEquipoSchema }, async (req, reply) => {
+    const { por, en } = req.body
+    const yo = empleado(por)
+    const u = empleado(req.body.empleado)
+    if (!esEncargado(yo)) return reply.code(403).send({ error: 'Solo los encargados eligen su equipo.' })
+    if (!u || u.no === por || esSA(u) || !deptosDe(por).includes(u.dept)) return reply.code(404).send({ error: 'Empleado no encontrado.' })
+    if (!lidera(yo.role, u.role)) return reply.code(400).send({ error: 'Ese puesto no puede tenerlo a su cargo: un Full lleva técnicos e Ing. Jr; un Senior, además Full; un gerente, a todos.' })
+    if (equipo(u.no).some((e) => e.no === por)) return reply.code(400).send({ error: 'No puede quedar debajo de alguien de su propio equipo.' })
+    if (en === (u.boss === por)) return { no: u.no, boss: u.boss }
+    if (!en && !yo.boss) return reply.code(400).send({ error: 'A quién pasa lo decides en Jerarquía.' })
+    u.boss = en ? por : yo.boss
+    notificar({ for: u.no, kind: 'jerarquia', who: por, nuevo: u.boss })
+    return { no: u.no, boss: u.boss }
+  })
+
+  // Acceso a Ajustes del Full: lo pide, y su gerente (o un super administrador) lo da o lo quita
+  app.post('/api/ajustes/solicitar', { schema: { body: objeto(['por'], { por: noEmpleado }) } }, async (req, reply) => {
+    const u = empleado(req.body.por)
+    if (u.role !== 'full' || u.ajustes) return reply.code(409).send({ error: 'Ya tienes acceso a Ajustes.' })
+    u.ajustesPedido = true
+    const gerente = departamentos.find((d) => d.clave === u.dept)?.gerente
+    for (const no of new Set([gerente, ...usuarios.filter((x) => esSA(x) && x.activo !== false).map((x) => x.no)])) {
+      if (no) notificar({ for: no, kind: 'acceso-ajustes', who: u.no })
+    }
+    return { ok: true }
+  })
+  const accesoSchema = { params: { type: 'object', properties: { empleado: noEmpleado } }, body: objeto(['por', 'permitir'], { por: noEmpleado, permitir: { type: 'boolean' } }) }
+  app.post('/api/ajustes/acceso/:empleado', { schema: accesoSchema }, async (req, reply) => {
+    const yo = empleado(req.body.por)
+    const u = empleado(req.params.empleado)
+    if (!u || u.role !== 'full') return reply.code(404).send({ error: 'Empleado no encontrado.' })
+    if (!esSA(yo) && !(yo.role === 'gte' && deptosDe(yo.no).includes(u.dept))) return reply.code(403).send({ error: 'Solo su gerente o un super administrador da el acceso.' })
+    u.ajustes = req.body.permitir
+    delete u.ajustesPedido
+    notificar({ for: u.no, kind: 'acceso-ajustes-respuesta', who: yo.no, permitido: u.ajustes })
+    return { no: u.no, ajustes: u.ajustes }
+  })
+
+  // El super administrador elige un departamento para trabajar en él como gerente (o lo deja: vuelve a solo administrar)
+  app.post('/api/admin/mi-departamento', { schema: { body: objeto(['por'], { por: noEmpleado, clave: { anyOf: [claveDepto, { type: 'null' }] } }) } }, async (req, reply) => {
+    const yo = empleado(req.body.por)
+    const { clave = null } = req.body
+    if (clave && !departamentos.some((d) => d.clave === clave)) return reply.code(404).send({ error: 'Departamento no encontrado.' })
+    if (usuarios.some((x) => x.boss === yo.no) && clave !== yo.dept) return reply.code(409).send({ error: 'Tiene gente a su cargo: muévela primero en Jerarquía.' })
+    Object.assign(yo, clave ? { role: 'gte', dept: clave, boss: null } : { role: 'sa', dept: null, boss: null, area: 'Administración' })
+    registrar(req, 'admin-usuario', { no: yo.no, por: yo.no, detalle: clave ? `trabaja en ${clave}` : 'fuera del departamento' })
+    return sesion(yo)
   })
 
   // Árbol de jerarquía: el gerente mueve a alguien de su gente bajo otro encargado (Full, Senior o gerente que pueda
@@ -1656,7 +1716,7 @@ export function build({ superadmins = [], estado: cargado, guardar, salud, cuent
   const ultimoAcceso = (no) => registros.findLast((r) => r.no === no && r.evento === 'login')?.at ?? null
   const vistaUsuario = (u) => ({
     no: u.no, name: u.name, email: u.email, role: u.role, sa: esSA(u), dept: u.dept, shift: u.shift, area: u.area,
-    boss: u.boss, bossName: empleado(u.boss)?.name, activo: u.activo !== false, prueba: !!u.prueba, mfa: !!u.totp,
+    boss: u.boss, bossName: empleado(u.boss)?.name, activo: u.activo !== false, prueba: !!u.prueba, mfa: !!u.totp, ajustes: !!u.ajustes,
     sinPassword: !u.password, porRegistrar: !!u.porRegistrar, debeCambiar: !!u.debeCambiar, pwdChanged: u.pwdChanged, diasPassword: diasPassword(u),
     ultimoAcceso: ultimoAcceso(u.no),
   })
@@ -1690,6 +1750,7 @@ export function build({ superadmins = [], estado: cargado, guardar, salud, cuent
     const u = destino(req, reply)
     if (!u) return
     const { shift, role, activo } = req.body
+    const name = req.body.name?.trim()
     if (role && role !== u.role) {
       // Igual que la plantilla: su encargado de mayor puesto y su gente de menor, para que la jerarquía no haga ciclos
       const jefe = empleado(u.boss)
@@ -1698,7 +1759,7 @@ export function build({ superadmins = [], estado: cargado, guardar, salud, cuent
         return reply.code(400).send({ error: 'Tiene a su cargo personas de igual o mayor puesto: cámbialas primero.' })
       }
     }
-    const cambios = Object.entries({ shift, role, activo }).filter(([k, v]) => v !== undefined && v !== (k === 'activo' ? u.activo !== false : u[k]))
+    const cambios = Object.entries({ name, shift, role, activo }).filter(([k, v]) => v !== undefined && v !== (k === 'activo' ? u.activo !== false : u[k]))
     if (!cambios.length) return vistaUsuario(u)
     for (const [k, v] of cambios) u[k] = v
     if (activo === false) cerrarSesionesDe(u.no) // sin acceso: fuera de inmediato

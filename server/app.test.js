@@ -207,9 +207,9 @@ const asignar = (cambios = {}) => ({
   puntos: [{ texto: 'Revisar bomba' }, { texto: 'Cambiar filtro' }], comentario: 'Urgente', ...cambios,
 })
 
-test('equipo asignable: solo encargados y solo empleados de menor rango; el gerente también se asigna a sí mismo', async () => {
+test('equipo asignable: solo encargados y solo empleados de menor rango; todo encargado también se asigna a sí mismo', async () => {
   const app = build()
-  assert.deepEqual((await pedir(app, 'GET', '/api/equipo/10230')).body.map((e) => e.no), ['10482', '10490']) // técnico e Ing. Jr: mismo nivel, por nombre
+  assert.deepEqual((await pedir(app, 'GET', '/api/equipo/10230')).body.map((e) => e.no), ['10230', '10482', '10490']) // él y su técnico e Ing. Jr
   // Laura (Gerente): ella misma y los Seniors, Fulls, Jrs y Técnicos de toda su rama
   const laura = (await pedir(app, 'GET', '/api/equipo/10001')).body
   assert.equal(laura.length, 10)
@@ -247,7 +247,7 @@ test('ayudantes: quien tiene al líder a su cargo los elige; el líder los manej
   assert.ok(app.estado.notificaciones.some((n) => n.for === '10511' && n.kind === 'ayudante' && n.who === '10230'))
   const diego = (await pedir(app, 'GET', '/api/equipo/10230')).body
   assert.ok(diego.some((e) => e.no === '10511'))
-  assert.deepEqual(diego.length, 3)
+  assert.deepEqual(diego.length, 4) // él mismo, sus dos y su ayudante
   assert.equal((await pedir(app, 'POST', '/api/actividades', asignar({ por: '10230', para: '10511' }))).code, 201)
   // Se quita: ya no es de su gente
   await elegir('10001', '10230', [])
@@ -559,8 +559,8 @@ test('departamentos: solo el propio y solo encargados, sin datos sensibles; el r
   const lc = await de('10230')
   assert.equal(lc.length, 10)
   assert.ok(lc.every((e) => e.dept === 'lc'))
-  assert.deepEqual(Object.keys(lc[0]).sort(), ['area', 'dept', 'name', 'no', 'role', 'shift'])
-  // El gerente (corrige la plantilla en Ajustes) ve también correo, encargado y si ya se registró
+  assert.deepEqual(Object.keys(lc[0]).sort(), ['area', 'boss', 'dept', 'name', 'no', 'role', 'shift']) // el encargado: para Asignar equipo
+  // El gerente (corrige la plantilla en Ajustes) ve también correo y si ya se registró
   const jorge = (await de('10001')).find((e) => e.no === '10482')
   assert.deepEqual([jorge.email, jorge.boss, jorge.porRegistrar], ['jorge.salinas@empresa.com', '10230', false])
   assert.deepEqual((await de('10620')).map((e) => e.no), ['10700', '10620', '10604']) // Pruebas Funcionales
@@ -1465,27 +1465,66 @@ test('desde 0: el super administrador da de alta al gerente, el gerente se regis
   assert.equal((await conCookie(app, 'POST', `/api/departamentos/${d.clave}/plantilla`, nora, { por: '50001', filas: [fila] })).json().creados, 1)
 })
 
-test('super administrador en un departamento: el primer gerente que lo pone en su plantilla lo tiene como Senior', async () => {
+test('super administrador en un departamento: el primer gerente que lo pone en su plantilla lo tiene como gerente', async () => {
   const { app, adm } = await conSA()
   const fila = (cambios = {}) => ({ no: '90001', name: 'Otro Nombre', email: SA.email, role: 'sr', shift: 'A', boss: '10001', ...cambios })
   const subir = (clave, por, f) => pedir(app, 'POST', `/api/departamentos/${clave}/plantilla`, { por, filas: [f] })
   assert.equal((await adm('GET', '/api/equipo/90001')).code, 403) // antes, solo administra
-  assert.equal((await subir('lc', '10001', fila({ role: 'full' }))).body.filas[0].error, 'Un super administrador entra como Senior (sr) y con su correo.')
+  assert.equal((await subir('lc', '10001', fila({ email: 'otro@empresa.com' }))).body.filas[0].error, 'Un super administrador entra con su correo.')
   assert.equal((await subir('lc', '10001', fila())).code, 200)
   const sa = app.estado.usuarios.find((u) => u.no === '90001')
-  assert.deepEqual([sa.role, sa.dept, sa.boss, sa.name, sa.porRegistrar], ['sr', 'lc', '10001', SA.name, undefined]) // nombre y correo no cambian
+  assert.deepEqual([sa.role, sa.dept, sa.boss, sa.name, sa.porRegistrar], ['gte', 'lc', null, SA.name, undefined]) // como gerente; nombre y correo no cambian
   assert.equal((await subir('pf', '10700', fila({ boss: '10700' }))).body.filas[0].error, 'Ese super administrador ya está en otro departamento.')
-  // Trabaja como Senior y sigue administrando, con la misma sesión
+  // Trabaja como gerente y sigue administrando, con la misma sesión
   assert.equal((await adm('GET', '/api/equipo/90001')).code, 200)
   assert.equal((await adm('GET', '/api/admin/usuarios')).code, 200)
-  assert.deepEqual([(await adm('GET', '/api/sesion')).body.role, (await adm('GET', '/api/sesion')).body.sa], ['sr', true])
+  assert.deepEqual([(await adm('GET', '/api/sesion')).body.role, (await adm('GET', '/api/sesion')).body.sa], ['gte', true])
   // Al reiniciar (SUPERADMINS se vuelve a leer) se queda en su departamento
   const otra = build({ superadmins: [SA], estado: app.estado })
-  assert.deepEqual(['role', 'dept', 'sa'].map((k) => otra.estado.usuarios.find((u) => u.no === '90001')[k]), ['sr', 'lc', true])
+  assert.deepEqual(['role', 'dept', 'sa'].map((k) => otra.estado.usuarios.find((u) => u.no === '90001')[k]), ['gte', 'lc', true])
   // Un super administrador lo saca del departamento: vuelve a solo administrar
   await adm('POST', '/api/admin/confirmar', { por: '90001', password: SA.password })
   assert.equal((await adm('POST', '/api/admin/usuarios/90001/sacar-depto', { por: '90001' })).body.role, 'sa')
   assert.equal((await adm('GET', '/api/equipo/90001')).code, 403)
+  // Y él mismo elige un departamento: trabaja ahí como gerente; con ninguno, vuelve a solo administrar
+  assert.equal((await adm('POST', '/api/admin/mi-departamento', { por: '90001', clave: 'nada' })).code, 404)
+  const elegido = (await adm('POST', '/api/admin/mi-departamento', { por: '90001', clave: 'pf' })).body
+  assert.deepEqual([elegido.role, elegido.dept, elegido.sa], ['gte', 'pf', true])
+  assert.equal((await adm('GET', '/api/equipo/90001')).code, 200)
+  assert.equal((await adm('POST', '/api/admin/mi-departamento', { por: '90001', clave: null })).body.role, 'sa')
+})
+
+test('Senior y Full: se asignan actividades, eligen su equipo y cargan plantilla (el Full, con acceso de su gerente)', async () => {
+  const app = build()
+  // Diego (Full) se asigna a sí mismo
+  assert.equal((await pedir(app, 'POST', '/api/actividades', asignar({ por: '10230', para: '10230' }))).code, 201)
+  // Asignar equipo: Carlos (Senior) toma a Diego (Full); al quitarlo vuelve al encargado de Carlos
+  const equipo = (por, empleado, en) => pedir(app, 'POST', '/api/mi-equipo', { por, empleado, en })
+  const diego = () => app.estado.usuarios.find((u) => u.no === '10230')
+  const antes = diego().boss
+  assert.equal((await equipo('10230', '10112', true)).code, 400) // un Full no lleva a un Senior
+  assert.equal((await equipo('10112', '10604', true)).code, 404) // otro departamento
+  assert.equal(antes, '10112') // ya es de Carlos: al quitarlo pasa al encargado de Carlos, y vuelve
+  assert.equal((await equipo('10112', '10230', false)).body.boss, '10001')
+  assert.equal((await equipo('10112', '10230', true)).body.boss, '10112')
+  assert.ok(app.estado.notificaciones.some((n) => n.for === '10230' && n.kind === 'jerarquia' && n.who === '10112'))
+  // Plantilla: el Senior carga; el Full no, hasta que su gerente le da acceso
+  const fila = { no: '20030', name: 'Temporal Uno', email: '', role: 'tec', shift: 'A', boss: '10230' }
+  const cargar = (por) => pedir(app, 'POST', '/api/departamentos/lc/plantilla', { por, filas: [fila] })
+  assert.equal((await cargar('10230')).code, 403)
+  assert.equal((await pedir(app, 'POST', '/api/ajustes/solicitar', { por: '10230' })).code, 200)
+  assert.ok(app.estado.notificaciones.some((n) => n.for === '10001' && n.kind === 'acceso-ajustes' && n.who === '10230'))
+  assert.equal((await pedir(app, 'POST', '/api/ajustes/acceso/10230', { por: '10112', permitir: true })).code, 403) // un Senior no da acceso
+  assert.equal((await pedir(app, 'POST', '/api/ajustes/acceso/10230', { por: '10001', permitir: true })).body.ajustes, true)
+  // Personal temporal: sin correo, queda por registrar y no se puede registrar hasta que le pongan uno
+  assert.equal((await cargar('10230')).code, 200)
+  const temp = app.estado.usuarios.find((u) => u.no === '20030')
+  assert.deepEqual([temp.email, temp.porRegistrar], [null, true])
+  assert.equal((await app.inject({ method: 'POST', url: '/api/registro', payload: { no: '20030', email: '', password: 'Clave#Segura2026' } })).statusCode, 403)
+  assert.equal((await pedir(app, 'POST', '/api/departamentos/lc/plantilla', { por: '10112', filas: [{ ...fila, email: 'temp.uno@empresa.com' }] })).code, 200)
+  assert.equal(temp.email, 'temp.uno@empresa.com')
+  assert.equal((await pedir(app, 'POST', '/api/departamentos/lc/plantilla', { por: '10112', filas: [fila] })).code, 200) // otra vez sin correo
+  assert.equal(temp.email, 'temp.uno@empresa.com') // se conserva
 })
 
 test('cuentas de prueba: el super administrador las crea o reactiva; entran con demo1234 sin código; CUENTAS_PRUEBA=no las bloquea', async () => {

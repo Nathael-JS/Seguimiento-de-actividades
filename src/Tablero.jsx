@@ -299,7 +299,11 @@ function Tarjeta({ a, encargado, mover, cambiarEstado, fijar, eliminar, responde
       onDragStart={(e) => { e.dataTransfer.setData('text/plain', String(a.id)); e.dataTransfer.effectAllowed = 'move'; setArrastrando(true) }}>
       <div className="tarjeta-cabeza">
         <b>{a.fijada && <span className="fija" title={t('Fijada')}><Icono nombre="pin" /><span className="sr">{t('Fijada')}: </span></span>}{a.text}</b>
-        <details className="menu-tarjeta" onToggle={(e) => !e.currentTarget.open && setConfirmar(false)}>
+        <details className="menu-tarjeta" onToggle={(e) => {
+          // La tarjeta con el menú abierto sube sobre las demás (también en navegadores sin :has)
+          e.currentTarget.closest('.tarjeta')?.classList.toggle('menu-abierto', e.currentTarget.open)
+          if (!e.currentTarget.open) setConfirmar(false)
+        }}>
           <summary aria-label={t('Opciones de “{actividad}”', { actividad: a.text })}><Icono nombre="dots" /></summary>
           <div className="menu-cuerpo">
             {!cerrada && <>

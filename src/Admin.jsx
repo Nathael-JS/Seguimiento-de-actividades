@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { TURNOS, api, depto, descargar, descargarCsv, dispositivo, fecha, fechaHora, hoy, rol, turnoLargo } from './comun.js'
+import { TURNOS, api, depto, descargar, descargarCsv, dispositivo, fecha, fechaHora, hoy, registrarDeptos, rol, turnoLargo } from './comun.js'
 import { Avatar } from './ui.jsx'
 import Icono from './Icono.jsx'
 import { t } from './i18n.js'
@@ -70,10 +70,13 @@ export function Usuarios({ user, avisar }) {
   const [error, setError] = useState('')
   const [buscar, setBuscar] = useState('')
   const [filtro, setFiltro] = useState('todos')
+  const [dept, setDept] = useState('')
+  const [deptos, setDeptos] = useState([])
   const [elegido, setElegido] = useState(null)
   const [dialogo, conConfirmacion] = useConfirmacion(user)
 
-  const cargar = useCallback(() => api('/api/admin/usuarios').then(setLista).catch((e) => setError(e.message)), [])
+  const cargar = useCallback(() => Promise.all([api('/api/admin/usuarios'), api('/api/deptos')])
+    .then(([l, d]) => { registrarDeptos(d); setLista(l); setDeptos(d) }).catch((e) => setError(e.message)), [])
   useEffect(() => { cargar() }, [cargar])
 
   if (error) return <p className="error" role="alert">{error}</p>
@@ -82,7 +85,17 @@ export function Usuarios({ user, avisar }) {
   const texto = buscar.trim().toLowerCase()
   const visibles = lista.filter((u) =>
     (filtro === 'todos' || (filtro === 'activos' ? u.activo : filtro === 'sin-acceso' ? !u.activo : u.debeCambiar)) &&
-    (!texto || [u.name, u.no, u.email].some((v) => v.toLowerCase().includes(texto))))
+    (!dept || (dept === '-' ? !u.dept : u.dept === dept)) &&
+    (!texto || [u.name, u.no, u.email].some((v) => v?.toLowerCase().includes(texto))))
+  const yo = lista.find((u) => u.no === user.no)
+
+  // El super administrador elige un departamento para trabajar en él como gerente (vuelve a cargar la app)
+  async function miDepto(clave) {
+    try {
+      await api('/api/admin/mi-departamento', { method: 'POST', body: { por: user.no, clave: clave || null } })
+      location.reload()
+    } catch (e) { avisar(e.message) }
+  }
   const actual = lista.find((u) => u.no === elegido)
 
   // Toda la base en un archivo (para restaurar con npm run restaurar). Trae datos sensibles: pide la contraseña
@@ -114,7 +127,14 @@ export function Usuarios({ user, avisar }) {
           <h1>{t('Usuarios')}</h1>
           <p>{t('Todas las cuentas del sistema. Elige una para ver sus datos y cambiar su puesto, turno o acceso.')}</p>
         </div>
-        <div className="row">
+        <div className="row" style={{ flexWrap: 'wrap' }}>
+          <label className="field en-linea">
+            <span>{t('Trabajar como gerente en')}</span>
+            <select value={yo?.dept ?? ''} onChange={(e) => miDepto(e.target.value)}>
+              <option value="">{t('Ningún departamento (solo administrar)')}</option>
+              {deptos.map((d) => <option key={d.clave} value={d.clave}>{depto(d.clave)}</option>)}
+            </select>
+          </label>
           <button className="btn btn-ghost" onClick={cuentasPrueba}><Icono nombre="users" />{t('Cuentas de prueba')}</button>
           <button className="btn btn-secondary" onClick={respaldar}><Icono nombre="file" />{t('Descargar respaldo')}</button>
         </div>
@@ -124,6 +144,14 @@ export function Usuarios({ user, avisar }) {
           <label className="field">
             <span className="sr">{t('Buscar')}</span>
             <input type="search" placeholder={t('Buscar por nombre, número o correo')} value={buscar} onChange={(e) => setBuscar(e.target.value)} />
+          </label>
+          <label className="field">
+            <span className="sr">{t('Departamento')}</span>
+            <select value={dept} onChange={(e) => setDept(e.target.value)}>
+              <option value="">{t('Todos los departamentos')}</option>
+              {deptos.map((d) => <option key={d.clave} value={d.clave}>{depto(d.clave)}</option>)}
+              <option value="-">{t('Sin departamento')}</option>
+            </select>
           </label>
           <div className="chips" role="group" aria-label={t('Filtrar usuarios')}>
             {ESTADOS_CUENTA.map(([k, nombre]) => (
@@ -163,6 +191,7 @@ export function Usuarios({ user, avisar }) {
 
 function Ficha({ u, user, conConfirmacion, alCambiar, avisar }) {
   const [shift, setShift] = useState(u.shift)
+  const [name, setName] = useState(u.name)
   const [role, setRole] = useState(u.role)
   const [temporal, setTemporal] = useState('')
   const [error, setError] = useState('')
@@ -223,6 +252,10 @@ function Ficha({ u, user, conConfirmacion, alCambiar, avisar }) {
       </> : <>
         <div className="ficha-edicion">
           <label className="field">
+            <span>{t('Nombre completo')}</span>
+            <input maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
+          </label>
+          <label className="field">
             <span>{t('Puesto')}</span>
             <select value={role} onChange={(e) => setRole(e.target.value)}>
               {['tec', 'jr', 'full', 'sr', 'gte'].map((k) => <option key={k} value={k}>{rol(k)}</option>)}
@@ -234,8 +267,14 @@ function Ficha({ u, user, conConfirmacion, alCambiar, avisar }) {
               {Object.entries(TURNOS).map(([k, v]) => <option key={k} value={k}>{turnoLargo(k)} · {v}</option>)}
             </select>
           </label>
-          <button className="btn btn-primary" disabled={enviando || (shift === u.shift && role === u.role)}
-            onClick={() => editar({ shift, role }, t('Cambios guardados.'))}>{t('Guardar cambios')}</button>
+          <button className="btn btn-primary" disabled={enviando || name.trim().length < 3 || (shift === u.shift && role === u.role && name.trim() === u.name)}
+            onClick={() => editar({ shift, role, ...(name.trim() !== u.name && { name: name.trim() }) }, t('Cambios guardados.'))}>{t('Guardar cambios')}</button>
+          {u.role === 'full' && (
+            <button type="button" className="btn btn-secondary btn-sm" disabled={enviando}
+              onClick={() => hacer(() => api(`/api/ajustes/acceso/${u.no}`, { method: 'POST', body: { por: user.no, permitir: !u.ajustes } }), t('Cambios guardados.')).then((r) => r && alCambiar({ no: u.no, ajustes: r.ajustes }))}>
+              {t(u.ajustes ? 'Quitar acceso a Ajustes' : 'Dar acceso a Ajustes')}
+            </button>
+          )}
         </div>
 
         {temporal && (

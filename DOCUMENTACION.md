@@ -378,6 +378,10 @@ Todas responden JSON. Sin sesión: **401** `{ sesion: false }`. Con el número d
 | POST | `/api/actividades/:id/comentarios` | Involucrados | Agregar un comentario (1 a 1000 caracteres; avisa a la persona y a su encargado) |
 | POST | `/api/actividades/:id/revision` | Encargado | Urgente vencida: `reabrir`, `cerrar` o `eliminar`, con motivo |
 | GET | `/api/historial/:no?desde&hasta` | Encargado | Terminadas, cerradas, heredadas y eliminadas de su gente (máximo 500) |
+| POST | `/api/mi-equipo` | Encargado | Asignar equipo: poner o quitar a alguien de su departamento a su cargo |
+| POST | `/api/ajustes/solicitar` | Full | Pedir acceso a Ajustes (avisa a su gerente y a los super administradores) |
+| POST | `/api/ajustes/acceso/:empleado` | Gerente del depto. o super admin | Dar o quitar a un Full el acceso a Ajustes |
+| POST | `/api/admin/mi-departamento` | Super admin | Trabajar como gerente en un departamento (o en ninguno) |
 | POST | `/api/login/nuevo-qr` | Paso 1 hecho (token) | QR nuevo para volver a vincular la app (cambio de celular); se guarda al verificar su primer código; 3 por cuenta |
 | POST | `/api/actividades/:id/heredar` | Encargado | Proponer una herencia |
 | GET | `/api/herencias/:no?hoy` | Propio | Por validar, enviadas, cupos del día |

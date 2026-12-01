@@ -39,7 +39,7 @@ export function filasDePlantilla(hoja) {
       const error =
         !/^\d{4,10}$/.test(fila.no) ? 'Número de empleado inválido (4 a 10 dígitos).'
           : fila.name.length < 3 ? 'Falta el nombre.'
-          : !/^\S+@\S+\.\S+$/.test(fila.email) ? 'Correo inválido.'
+          : fila.email && !/^\S+@\S+\.\S+$/.test(fila.email) ? 'Correo inválido.' // vacío: personal temporal
           : !fila.role ? 'Puesto desconocido: usa Técnico, Ing. Jr, Ing. Full o Senior.'
           : !['A', 'B', 'C', 'D'].includes(fila.shift) ? 'Turno inválido: 1, 2, 3 o 4.'
           : !/^\d{1,10}$/.test(fila.boss) ? 'Falta el número del encargado.'
